@@ -716,8 +716,17 @@ namespace AntigravityMoon
             IsDead = true;
         }
 
-        public void DoRespawn()
+        public void SetSpawnPoint(Vector2 spawnPoint)
         {
+            _spawnPoint = spawnPoint;
+        }
+
+        public void DoRespawn(Vector2? respawnPosition = null)
+        {
+            if (respawnPosition.HasValue)
+            {
+                _spawnPoint = respawnPosition.Value;
+            }
             Respawn();
             IsDead = false;
         }

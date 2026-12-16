@@ -728,8 +728,8 @@ namespace AntigravityMoon
                         TriggerMorningDialogue();
                         
                         _morningNotificationText = drillsWorked
-                            ? $"DAY {_day} - MORNING\nSTATS RESTORED\nCROPS MATURED\nDRILLS MINED OVERNIGHT\nAUTO-SAVED"
-                            : $"DAY {_day} - MORNING\nSTATS RESTORED\nCROPS MATURED\nAUTO-SAVED";
+                            ? $"DAY {_day} - MORNING\nSTATS RESTORED  |  RESPAWN SET TO BED\nCROPS MATURED  |  DRILLS MINED OVERNIGHT\nAUTO-SAVED"
+                            : $"DAY {_day} - MORNING\nSTATS RESTORED  |  RESPAWN SET TO BED\nCROPS MATURED  |  AUTO-SAVED";
                         _morningNotificationTimer = 4.0f;
                     }
                 }
@@ -971,8 +971,10 @@ namespace AntigravityMoon
                         // Spawn rich initial starter resources around the landing site
                         SpawnStarterResources();
                         
-                        // Ensure player is at a spawn point below the ship
-                        _player.Position = new Vector2(_spaceshipPosition.X + 192, _spaceshipPosition.Y + 180);
+                        // Ensure player is at a spawn point below the ship & set initial spawn point there
+                        Vector2 shipSpawnPos = new Vector2(_spaceshipPosition.X + 192, _spaceshipPosition.Y + 180);
+                        _player.Position = shipSpawnPos;
+                        _player.SetSpawnPoint(shipSpawnPos);
 
                         // Trigger Intro Story Dialogues
                         TriggerDialogue("L.A.I.K.A. (AI)", new List<string>
@@ -1011,7 +1013,7 @@ namespace AntigravityMoon
                         }
 
                         _showDeathScreen = false;
-                        _player.DoRespawn();
+                        RespawnPlayerMinecraftStyle();
                         // Reset game state for respawn
                         _alienSpawnTimer = 0f;
                         _aliens.Clear();
@@ -4834,6 +4836,8 @@ namespace AntigravityMoon
             data.HabLevel = _habLevel;
             data.HabCleaned = _habCleaned;
             data.HabDebrisInitialized = _habDebrisInitialized;
+            data.HasSleptInHabBed = _hasSleptInHabBed;
+            data.RespawnHabId = _respawnHabId;
 
             foreach (var d in _habDebris)
             {
@@ -5064,6 +5068,8 @@ namespace AntigravityMoon
                 _habLevel = data.HabLevel > 0 ? Math.Clamp(data.HabLevel, 1, 3) : 1;
                 _habCleaned = data.HabCleaned;
                 _habDebrisInitialized = data.HabDebrisInitialized;
+                _hasSleptInHabBed = data.HasSleptInHabBed;
+                _respawnHabId = data.RespawnHabId;
                 _habDebris.Clear();
                 if (data.HabDebris != null && data.HabDebris.Count > 0)
                 {

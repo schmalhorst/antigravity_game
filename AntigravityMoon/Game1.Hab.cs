@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Media;
 
 namespace AntigravityMoon
 {
@@ -16,6 +17,8 @@ namespace AntigravityMoon
         private int _habLevel = 1; // 1 = Starter (8x6), 2 = Expanded (10x8), 3 = Lunar Suite (12x9)
         private bool _habCleaned = false;
         private bool _habDebrisInitialized = false;
+        private bool _hasSleptInHabBed = false;
+        private string _respawnHabId = null;
 
         private bool _showHabStorageMenu = false;
         private bool _showHabUpgradeMenu = false;
@@ -149,6 +152,8 @@ namespace AntigravityMoon
             _habLevel = 1;
             _habCleaned = false;
             _habDebrisInitialized = false;
+            _hasSleptInHabBed = false;
+            _respawnHabId = null;
             _showHabStorageMenu = false;
             _showHabUpgradeMenu = false;
             _habDecorateMode = false;
@@ -576,10 +581,114 @@ namespace AntigravityMoon
             }
         }
 
+        private Vector2 GetShipRespawnPosition()
+        {
+            foreach (var entity in _entityManager.GetEntities())
+            {
+                if (entity is Structure s && s.Type == "Spaceship")
+                {
+                    return new Vector2(s.Position.X + s.Width / 2f - 20f, s.Position.Y + s.Height + 16f);
+                }
+            }
+            return new Vector2(_spaceshipPosition.X + 192f, _spaceshipPosition.Y + 184f);
+        }
+
+        private Vector2 GetHabBedWakePosition()
+        {
+            EnsureHabInitialized();
+            HabFurnitureItem bed = _habFurniture.Find(f => f.Type == "Bed");
+            if (bed != null)
+            {
+                Rectangle bedRect = bed.GetBounds();
+                // Try just below the bed first, then to its right, then to its left, then above
+                Vector2[] candidates = new Vector2[]
+                {
+                    new Vector2(bedRect.X + 8, bedRect.Bottom + 6),
+                    new Vector2(bedRect.Right + 6, bedRect.Y + 8),
+                    new Vector2(bedRect.Left - 46, bedRect.Y + 8),
+                    new Vector2(bedRect.X + 8, bedRect.Top - 46)
+                };
+                Rectangle room = new Rectangle(0, 0, HabRoomWidth, HabRoomHeight);
+                foreach (var pos in candidates)
+                {
+                    Rectangle pRect = new Rectangle((int)pos.X, (int)pos.Y, 40, 40);
+                    if (!room.Contains(pRect)) continue;
+                    bool blocked = false;
+                    foreach (var f in _habFurniture)
+                    {
+                        if (f.IsSolid && f.GetBounds().Intersects(pRect)) { blocked = true; break; }
+                    }
+                    if (!blocked) return pos;
+                }
+            }
+            return new Vector2(HabRoomWidth / 2f - 20f, HabRoomHeight / 2f - 20f);
+        }
+
+        private void RespawnPlayerMinecraftStyle()
+        {
+            // Restore surface music if player died underground in a cave
+            if (_inTunnel)
+            {
+                _inTunnel = false;
+                if (_backgroundMusic != null)
+                {
+                    MediaPlayer.Stop();
+                    MediaPlayer.IsRepeating = true;
+                    ApplyMusicVolume();
+                    MediaPlayer.Play(_backgroundMusic);
+                }
+            }
+
+            if (_hasSleptInHabBed)
+            {
+                Structure respawnHab = !string.IsNullOrEmpty(_respawnHabId)
+                    ? FindStructureById(_respawnHabId)
+                    : GetPrimaryHabStructure();
+
+                if (respawnHab != null && (respawnHab.Type == "HAB" || respawnHab.Type == "HAB Dome"))
+                {
+                    _player.DoRespawn(Vector2.Zero);
+                    EnterHab(respawnHab);
+                    // Override return position so exiting the airlock puts you right outside THAT HAB (not back where you died!)
+                    _habReturnPosition = new Vector2(
+                        respawnHab.Position.X + respawnHab.Width / 2f - 20f,
+                        respawnHab.Position.Y + respawnHab.Height + 16f);
+                    // Wake up right beside the bed inside the HAB
+                    _player.Position = GetHabBedWakePosition();
+                    _camera.Position = new Vector2(HabRoomWidth / 2f, HabRoomHeight / 2f - 18f);
+                    ShowToast("RESPAWNED AT YOUR HAB BED!", Color.Cyan, 3.5f);
+                    return;
+                }
+
+                // Fallback if that outpost HAB was demolished
+                _hasSleptInHabBed = false;
+                _respawnHabId = null;
+                _inHab = false;
+                _player.IsInPressurizedHab = false;
+                Vector2 fallbackShipPos = GetShipRespawnPosition();
+                _player.DoRespawn(fallbackShipPos);
+                _camera.Position = _player.Position;
+                ShowToast("HAB BED MISSING - RESPAWNED OUTSIDE SHIP!", Color.Orange, 3.5f);
+                return;
+            }
+
+            // Default before sleeping in any bed: respawn right outside the crashed spaceship
+            _inHab = false;
+            _player.IsInPressurizedHab = false;
+            Vector2 shipSpawn = GetShipRespawnPosition();
+            _player.DoRespawn(shipSpawn);
+            _camera.Position = _player.Position;
+            ShowToast("RESPAWNED OUTSIDE CRASHED SHIP", Color.Cyan, 3.0f);
+        }
+
         private void InteractWithHabFurniture(HabFurnitureItem f)
         {
             if (f.Type == "Bed")
             {
+                _hasSleptInHabBed = true;
+                Structure currentHab = _enteredHabStructure ?? GetPrimaryHabStructure();
+                if (currentHab != null) _respawnHabId = currentHab.Id;
+
                 _isSleeping = true;
                 _sleepTimer = 0f;
                 _sleepTriggered = false;

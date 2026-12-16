@@ -33,6 +33,8 @@ namespace AntigravityMoon
         public int HabLevel { get; set; } = 1;
         public bool HabCleaned { get; set; }
         public bool HabDebrisInitialized { get; set; }
+        public bool HasSleptInHabBed { get; set; }
+        public string RespawnHabId { get; set; }
         public List<HabDebrisData> HabDebris { get; set; } = new List<HabDebrisData>();
         public List<InventoryItemData> HabStorage { get; set; } = new List<InventoryItemData>();
         public List<HabFurnitureData> HabFurniture { get; set; } = new List<HabFurnitureData>();
