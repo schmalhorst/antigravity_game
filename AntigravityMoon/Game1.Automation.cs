@@ -767,6 +767,8 @@ namespace AntigravityMoon
                     _showColonyMenu = false;
                     _showDrillMenu = false;
                     _showBionicTechMenu = false;
+                    _showRadarMenu = false;
+                    _showTechTreeMenu = false;
                 }
                 else
                 {
@@ -850,6 +852,15 @@ namespace AntigravityMoon
                     return;
                 }
 
+                // Tech Tree shortcut button at panel footer
+                Rectangle techBtn = new Rectangle(panel.X + 10, panel.Bottom - 36, panel.Width - 20, 28);
+                if (techBtn.Contains(currentMouseState.Position))
+                {
+                    _buildModeState = BuildModeState.None;
+                    _showTechTreeMenu = true;
+                    return;
+                }
+
                 // Category Filter Tabs (only in Menu mode)
                 if (_buildModeState == BuildModeState.Menu)
                 {
@@ -875,15 +886,17 @@ namespace AntigravityMoon
                     for (int i = 0; i < list.Count; i++)
                     {
                         int cy = listStartY + i * (cardH + cardGap);
-                        if (cy + cardH > panel.Bottom - 26) break;
+                        if (cy + cardH > panel.Bottom - 44) break;
                         Rectangle cardRect = new Rectangle(panel.X + 10, cy, panel.Width - 20, cardH);
                         if (cardRect.Contains(currentMouseState.Position))
                         {
                             var recipe = list[i];
-                            bool locked = recipe.RequiresMaterialsUnlock && !_hasUnlockedDrill;
+                            bool locked = !IsBuildingUnlocked(recipe.Name);
                             if (locked)
                             {
-                                ShowToast("COLLECT 15 ROCK, 10 CRYSTAL & 5 METAL TO UNLOCK DRILL!", Color.Orange);
+                                _buildModeState = BuildModeState.None;
+                                _showTechTreeMenu = true;
+                                ShowToast($"UNLOCK {recipe.DisplayName} IN THE TECH TREE [T]!", Color.Gold, 3.0f);
                                 return;
                             }
 
@@ -1143,11 +1156,11 @@ namespace AntigravityMoon
                 for (int i = 0; i < list.Count; i++)
                 {
                     int cy = listStartY + i * (cardH + cardGap);
-                    if (cy + cardH > panel.Bottom - 26) break;
+                    if (cy + cardH > panel.Bottom - 44) break;
 
                     var recipe = list[i];
                     Rectangle cardRect = new Rectangle(panel.X + 10, cy, panel.Width - 20, cardH);
-                    bool locked = recipe.RequiresMaterialsUnlock && !_hasUnlockedDrill;
+                    bool locked = !IsBuildingUnlocked(recipe.Name);
                     bool canAfford = !locked && BuildCatalog.CanAfford(_player.Inventory, recipe.Name);
                     bool hovered = cardRect.Contains(mousePt);
 
@@ -1171,17 +1184,13 @@ namespace AntigravityMoon
 
                     // Title + Description + Cost
                     int tx = cardRect.X + 54;
-                    Color titleCol = locked ? Color.Orange : (canAfford ? Color.White : Color.LightGray);
+                    Color titleCol = locked ? Color.Gold : (canAfford ? Color.White : Color.LightGray);
                     PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, recipe.DisplayName, new Vector2(tx, cardRect.Y + 4), titleCol, 1.35f);
 
                     if (locked)
                     {
-                        int rHave = _player.Inventory.CountItem("Rock");
-                        int cHave = _player.Inventory.CountItem("Crystal");
-                        int mHave = _player.Inventory.CountItem("Metal");
-                        string lockStr = $"LOCKED: R {rHave}/15  C {cHave}/10  M {mHave}/5";
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, lockStr, new Vector2(tx, cardRect.Y + 21), Color.OrangeRed, 1.0f);
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "Gather Metal in caves to unlock", new Vector2(tx, cardRect.Y + 36), Color.Gray, 0.95f);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "LOCKED - TECH TREE [T]", new Vector2(tx, cardRect.Y + 21), Color.Orange, 1.0f);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, _techPoints > 0 ? "Click to spend Tech Point!" : "Level up via quests to unlock", new Vector2(tx, cardRect.Y + 36), _techPoints > 0 ? Color.LimeGreen : Color.Gray, 0.95f);
                     }
                     else
                     {
@@ -1192,8 +1201,14 @@ namespace AntigravityMoon
                 }
             }
 
-            // Footer hint
-            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "[B] Close   |   [ESC] Cancel", new Vector2(panel.X + 12, panel.Bottom - 20), Color.Gray, 1.05f);
+            // Tech Tree Shortcut Button in Footer
+            Rectangle techBtnRect = new Rectangle(panel.X + 10, panel.Bottom - 36, panel.Width - 20, 28);
+            bool techHov = techBtnRect.Contains(mousePt);
+            Color techBg = _techPoints > 0 ? (techHov ? new Color(90, 72, 24) : new Color(62, 50, 18)) : (techHov ? new Color(36, 46, 66) : new Color(24, 30, 44));
+            _spriteBatch.Draw(_pixelTexture, techBtnRect, techBg);
+            DrawBorder(techBtnRect, _techPoints > 0 ? Color.Gold : Color.Cyan, _techPoints > 0 ? 2 : 1);
+            string techLabel = _techPoints > 0 ? $"TECH TREE [T]  ({_techPoints} PT READY!)" : "OPEN TECH TREE [T]";
+            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, techLabel, new Vector2(techBtnRect.X + 26, techBtnRect.Y + 7), _techPoints > 0 ? Color.Gold : Color.Cyan, 1.25f);
         }
 
         // ═══════════════════════════════════════════════════════════════════════

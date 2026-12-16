@@ -35,6 +35,25 @@ namespace AntigravityMoon
         public bool HabDebrisInitialized { get; set; }
         public bool HasSleptInHabBed { get; set; }
         public string RespawnHabId { get; set; }
+
+        // Progression, XP, Tech Tree & Quests (L.A.I.K.A. + Houston Radar)
+        public int PlayerLevel { get; set; } = 1;
+        public int PlayerXp { get; set; } = 0;
+        public int TechPoints { get; set; } = 0;
+        public List<string> UnlockedBuildings { get; set; } = new List<string>();
+        public bool HoustonContacted { get; set; }
+        public int TotalAliensKilled { get; set; }
+        public int TotalDestroyersKilled { get; set; }
+        public List<string> CompletedLaikaQuests { get; set; } = new List<string>();
+        public List<HoustonQuestSaveData> HoustonQuests { get; set; } = new List<HoustonQuestSaveData>();
+
+        public struct HoustonQuestSaveData
+        {
+            public string Id { get; set; }
+            public int Status { get; set; } // 0 = Available, 1 = Active, 2 = Completed/Claimed
+            public int StartKills { get; set; }
+            public int StartDestroyerKills { get; set; }
+        }
         public List<HabDebrisData> HabDebris { get; set; } = new List<HabDebrisData>();
         public List<InventoryItemData> HabStorage { get; set; } = new List<InventoryItemData>();
         public List<HabFurnitureData> HabFurniture { get; set; } = new List<HabFurnitureData>();

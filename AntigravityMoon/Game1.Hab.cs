@@ -424,7 +424,7 @@ namespace AntigravityMoon
                 ShowToast("EXIT HAB TO BUILD OUTSIDE (PRESS F TO ARRANGE ROOM)", Color.Orange, 3.0f);
             }
 
-            bool anyModalOpen = _showInventory || _showHabStorageMenu || _showHabUpgradeMenu || _showContributePopup;
+            bool anyModalOpen = _showInventory || _showHabStorageMenu || _showHabUpgradeMenu || _showContributePopup || _showTechTreeMenu || _showRadarMenu;
 
             // Handle HAB Storage Menu Clicks
             if (_showHabStorageMenu)

@@ -793,7 +793,7 @@ namespace AntigravityMoon
 
             if (currentKeyboardState.IsKeyDown(Keys.Escape) && !_prevKeyboardState.IsKeyDown(Keys.Escape) && !_showContributePopup)
             {
-                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu || _showDrillMenu || _showBionicTechMenu || _showHabStorageMenu || _showHabUpgradeMenu)
+                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu || _showDrillMenu || _showBionicTechMenu || _showHabStorageMenu || _showHabUpgradeMenu || _showRadarMenu || _showTechTreeMenu)
                 {
                     _showCharacterScreen = false;
                     _showInventory = false;
@@ -806,6 +806,8 @@ namespace AntigravityMoon
                     _showBionicTechMenu = false;
                     _showHabStorageMenu = false;
                     _showHabUpgradeMenu = false;
+                    _showRadarMenu = false;
+                    _showTechTreeMenu = false;
                     _showInventoryContextMenu = false;
                     _selectedInventorySlot = null;
                 }
@@ -964,6 +966,7 @@ namespace AntigravityMoon
 
                         // Spawn consolidated starter HAB at the colony site (1200, 600) — needs cleaning & hull repairs!
                         ResetHabStateForNewGame();
+                        ResetProgressionForNewGame();
                         Structure starterHab = new Structure(new Vector2(1200, 600), "HAB", 100, 100);
                         starterHab.RepairStage = 0;
                         _entityManager.AddEntity(starterHab);
@@ -1155,6 +1158,8 @@ namespace AntigravityMoon
                     _showBionicTechMenu = false;
                     _showHabStorageMenu = false;
                     _showHabUpgradeMenu = false;
+                    _showRadarMenu = false;
+                    _showTechTreeMenu = false;
                     _showInventoryContextMenu = false;
                 }
             }
@@ -1185,7 +1190,30 @@ namespace AntigravityMoon
                     _showBionicTechMenu = false;
                     _showHabStorageMenu = false;
                     _showHabUpgradeMenu = false;
+                    _showRadarMenu = false;
+                    _showTechTreeMenu = false;
                     _showInventoryContextMenu = false;
+                }
+            }
+
+            if (currentKeyboardState.IsKeyDown(Keys.T) && !_prevKeyboardState.IsKeyDown(Keys.T) && !_showContributePopup)
+            {
+                _showTechTreeMenu = !_showTechTreeMenu;
+                if (_showTechTreeMenu)
+                {
+                    _showInventory = false;
+                    _showCharacterScreen = false;
+                    _showWorkbenchMenu = false;
+                    _showGreenhouseMenu = false;
+                    _showSpaceshipMenu = false;
+                    _showColonyMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
+                    _showHabStorageMenu = false;
+                    _showHabUpgradeMenu = false;
+                    _showRadarMenu = false;
+                    _buildModeState = BuildModeState.None;
+                    _player.CancelBuild();
                 }
             }
 
@@ -1944,10 +1972,37 @@ namespace AntigravityMoon
                 return;
             }
 
+            // Tech Tree & Houston Radar Comms Click Consumers (work outside & inside HAB)
+            if (_showTechTreeMenu)
+            {
+                if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
+                {
+                    HandleTechTreeClick(new Vector2(currentMouseState.X, currentMouseState.Y));
+                }
+                UpdateProgression(dt);
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
+            }
+            if (_showRadarMenu)
+            {
+                if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
+                {
+                    HandleRadarMenuClick(new Vector2(currentMouseState.X, currentMouseState.Y));
+                }
+                UpdateProgression(dt);
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
+            }
+
             // --- HAB INTERIOR UPDATE BRANCH ---
             if (_inHab)
             {
                 UpdateHabInterior(gameTime, currentKeyboardState, currentMouseState);
+                UpdateProgression(dt);
 
                 // Keep exterior crops, drills & toasts ticking gently while inside!
                 foreach (var entity in _entityManager.GetEntities())
@@ -2334,7 +2389,7 @@ namespace AntigravityMoon
             }
             // Game World Updates (Run even if inventory is open)
             bool allowWorldPlayerInput = _player.IsPlacing || _player.IsMoving ||
-                (!_showInventory && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu &&
+                (!_showInventory && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu && !_showRadarMenu && !_showTechTreeMenu &&
                  _buildModeState != BuildModeState.Wiring && _buildModeState != BuildModeState.Editing && _buildModeState != BuildModeState.Menu);
             _player.Update(gameTime, _entityManager, _camera, _tileMap, allowWorldPlayerInput);
             _camera.Position = _player.Position; // Follow player
@@ -2373,7 +2428,7 @@ namespace AntigravityMoon
                 _camera.Position = new Vector2(cx, cy);
             }
 
-            if (!_showInventory && _buildModeState != BuildModeState.Editing && _buildModeState != BuildModeState.Wiring && _buildModeState != BuildModeState.Placing && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu) // Wrap normal interaction logic
+            if (!_showInventory && _buildModeState != BuildModeState.Editing && _buildModeState != BuildModeState.Wiring && _buildModeState != BuildModeState.Placing && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu && !_showRadarMenu && !_showTechTreeMenu) // Wrap normal interaction logic
             {
                 // Check for interactions
                 if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
@@ -2443,6 +2498,12 @@ namespace AntigravityMoon
                                 else if (s.Type == "Bionic Tech")
                                 {
                                     _showBionicTechMenu = true;
+                                    _interactedStructure = s;
+                                    _showInventory = false;
+                                }
+                                else if (s.Type == "Radar")
+                                {
+                                    _showRadarMenu = true;
                                     _interactedStructure = s;
                                     _showInventory = false;
                                 }
@@ -2532,6 +2593,9 @@ namespace AntigravityMoon
                 // Update Drills, Power Grid, and Material Wires
                 UpdateAutomation(dt);
 
+                // Update L.A.I.K.A. Suit Quests, XP & Level-Up Banners
+                UpdateProgression(dt);
+
                 // Sparse Auto-Respawn Logic (plenty at start, sparse over time)
                 UpdateSparseResourceRespawn(dt);
 
@@ -2573,8 +2637,9 @@ namespace AntigravityMoon
                             });
                         }
                         
-                        // Loot Drop (generous drops to reward hunting mobs)
+                        // Loot Drop & XP / Quest kill tracking
                         SpawnAlienLootDrops(_aliens[i]);
+                        OnAlienDefeated(_aliens[i]);
                         
                         _aliens.RemoveAt(i);
                     }
@@ -2872,6 +2937,7 @@ namespace AntigravityMoon
                 
                 // Draw Automation Wires, Wiring Preview, and Drill Overlays
                 DrawAutomationWorld(gameTime, mouseWorldPos);
+                DrawRadarWorldBeacons(gameTime);
                 
                 // Draw Greenhouse Exterior Progress
                 foreach (var entity in _entityManager.GetEntities())
@@ -3743,80 +3809,8 @@ namespace AntigravityMoon
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, msg, msgPos, Color.Red, (int)scale);
             }
 
-            // Draw Objective HUD
-            if (_currentStoryState != StoryState.NotStarted)
-            {
-                int hudW = 420;
-                int hudH = 70;
-                int hudX = GraphicsDevice.Viewport.Width - hudW - 20;
-                int hudY = 20;
-
-                if (_showMinimap && !_inHab)
-                {
-                    int mScale = _minimapSize == 1 ? MinimapScaleSmall : MinimapScaleLarge;
-                    int mMapRange = 30;
-                    int mMapHeight = mMapRange * 2 * mScale;
-                    hudY = 20 + mMapHeight + 20; // 20px gap below map
-                }
-                
-                // Dark background
-                _spriteBatch.Draw(_pixelTexture, new Rectangle(hudX, hudY, hudW, hudH), Color.Black * 0.6f);
-                _spriteBatch.Draw(_pixelTexture, new Rectangle(hudX, hudY, 4, hudH), Color.Yellow); // Left stripe
-                
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CURRENT MISSION", new Vector2(hudX + 15, hudY + 10), Color.Yellow, 1.8f);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"DAY {_day}", new Vector2(hudX + hudW - 100, hudY + 10), Color.Cyan, 1.8f);
-                
-                string objText = "";
-                switch (_currentStoryState)
-                {
-                    case StoryState.WaitingForHabCleanup:
-                        if (_habDebris.Count > 0)
-                        {
-                            objText = _inHab
-                                ? $"Click debris piles to clean the HAB ({_habDebris.Count} left)."
-                                : $"Head SE to the HAB (press E) & clean debris ({_habDebris.Count} left).";
-                        }
-                        else
-                        {
-                            objText = _inHab
-                                ? "Use the HAB Terminal to repair the hull (6 Rock, 3 Crystal)."
-                                : "Enter the HAB & repair its hull at the Terminal (6 R, 3 C).";
-                        }
-                        break;
-                    case StoryState.WaitingForWorkbench:
-                        objText = "Gather 3 Rocks and build a Workbench (Press B).";
-                        break;
-                    case StoryState.WaitingForGreenhouse:
-                        objText = "Gather 2 Rocks & 1 Crystal; construct a Greenhouse.";
-                        break;
-                    case StoryState.WaitingForCave:
-                        objText = "Locate cave entrance & press E to explore caves.";
-                        break;
-                    case StoryState.WaitingForReactor:
-                        objText = "Gather 50 Rocks, 30 Crystals; construct a Reactor.";
-                        break;
-                    case StoryState.WaitingForRadar:
-                        objText = "Gather 40 Rocks, 40 Crystals; construct a Radar.";
-                        break;
-                    case StoryState.WaitingForShipRepair:
-                        // Get spaceship repair stage
-                        int stage = 1;
-                        foreach (var entity in _entityManager.GetEntities())
-                        {
-                            if (entity is Structure s && s.Type == "Spaceship")
-                            {
-                                stage = s.RepairStage;
-                                break;
-                            }
-                        }
-                        objText = $"Repair Spaceship core (Stage {stage}/4).";
-                        break;
-                    case StoryState.ShipRepairedDialogue:
-                        objText = "Spaceship restored! Press ESC to return to Earth.";
-                        break;
-                }
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, objText, new Vector2(hudX + 15, hudY + 40), Color.White, 1.2f);
-            }
+            // Draw Progression HUD (Level/XP Bar, L.A.I.K.A. Suit AI + Houston Radar Trackers, Tech Tree & Radar Comms Modals)
+            DrawProgressionHud(gameTime);
 
             // Draw Dialogue Box
             if (_currentDialogueIndex >= 0 && _currentDialogueIndex < _activeDialogueLines.Count)
@@ -3825,14 +3819,17 @@ namespace AntigravityMoon
                 int dbY = GraphicsDevice.Viewport.Height - 160;
                 int dbWidth = GraphicsDevice.Viewport.Width - 200;
                 int dbHeight = 130;
+                bool isHouston = _dialogueSpeaker != null && _dialogueSpeaker.Contains("HOUSTON");
+                Color speakerAccent = isHouston ? Color.LimeGreen : Color.Cyan;
                 
-                // Outer border (Cyan)
-                _spriteBatch.Draw(_pixelTexture, new Rectangle(dbX - 4, dbY - 4, dbWidth + 8, dbHeight + 8), Color.Cyan);
+                // Outer border
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(dbX - 4, dbY - 4, dbWidth + 8, dbHeight + 8), speakerAccent);
                 // Inside background (Black)
                 _spriteBatch.Draw(_pixelTexture, new Rectangle(dbX, dbY, dbWidth, dbHeight), Color.Black);
                 
                 // Speaker Title
-                _spriteBatch.Draw(_pixelTexture, new Rectangle(dbX + 10, dbY - 35, 240, 35), Color.Cyan);
+                int titlePillW = Math.Max(240, (_dialogueSpeaker?.Length ?? 10) * 13 + 32);
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(dbX + 10, dbY - 35, titlePillW, 35), speakerAccent);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, _dialogueSpeaker, new Vector2(dbX + 20, dbY - 28), Color.Black, 2.0f);
                 
                 // Text Line (splits newlines dynamically)
@@ -3944,6 +3941,7 @@ namespace AntigravityMoon
 
                             if (s.Type == "Spaceship") structColor = Color.Cyan;
                             else if (s.Type == "HAB" || s.Type == "HAB Dome") structColor = Color.DeepSkyBlue;
+                            else if (s.Type == "Radar") structColor = Color.Lime;
                             else if (s.Type == "Greenhouse") structColor = Color.LimeGreen;
                             else if (s.Type == "Workbench") structColor = Color.Orange;
 
@@ -4839,6 +4837,27 @@ namespace AntigravityMoon
             data.HasSleptInHabBed = _hasSleptInHabBed;
             data.RespawnHabId = _respawnHabId;
 
+            // Progression, XP, Tech Tree & Quests
+            data.PlayerLevel = _playerLevel;
+            data.PlayerXp = _playerXp;
+            data.TechPoints = _techPoints;
+            data.UnlockedBuildings = new List<string>(_unlockedBuildings);
+            data.HoustonContacted = _houstonContacted;
+            data.TotalAliensKilled = _totalAliensKilled;
+            data.TotalDestroyersKilled = _totalDestroyersKilled;
+            data.CompletedLaikaQuests = new List<string>(_completedLaikaQuests);
+            data.HoustonQuests = new List<SaveData.HoustonQuestSaveData>();
+            foreach (var hq in _houstonQuests)
+            {
+                data.HoustonQuests.Add(new SaveData.HoustonQuestSaveData
+                {
+                    Id = hq.Id,
+                    Status = (int)hq.Status,
+                    StartKills = hq.StartKills,
+                    StartDestroyerKills = hq.StartDestroyerKills
+                });
+            }
+
             foreach (var d in _habDebris)
             {
                 data.HabDebris.Add(new SaveData.HabDebrisData
@@ -5070,6 +5089,36 @@ namespace AntigravityMoon
                 _habDebrisInitialized = data.HabDebrisInitialized;
                 _hasSleptInHabBed = data.HasSleptInHabBed;
                 _respawnHabId = data.RespawnHabId;
+
+                // Restore Progression, XP, Tech Tree & Quests
+                _playerLevel = data.PlayerLevel > 0 ? data.PlayerLevel : 1;
+                _playerXp = Math.Max(0, data.PlayerXp);
+                _techPoints = Math.Max(0, data.TechPoints);
+                _unlockedBuildings = data.UnlockedBuildings != null && data.UnlockedBuildings.Count > 0
+                    ? new HashSet<string>(data.UnlockedBuildings)
+                    : new HashSet<string> { "Workbench", "Greenhouse", "Fence" };
+                _houstonContacted = data.HoustonContacted;
+                _totalAliensKilled = data.TotalAliensKilled;
+                _totalDestroyersKilled = data.TotalDestroyersKilled;
+                _completedLaikaQuests = data.CompletedLaikaQuests != null
+                    ? new HashSet<string>(data.CompletedLaikaQuests)
+                    : new HashSet<string>();
+
+                InitDefaultHoustonQuests();
+                if (data.HoustonQuests != null)
+                {
+                    foreach (var savedHq in data.HoustonQuests)
+                    {
+                        var hq = _houstonQuests.Find(x => x.Id == savedHq.Id);
+                        if (hq != null)
+                        {
+                            hq.Status = (HoustonQuestStatus)savedHq.Status;
+                            hq.StartKills = savedHq.StartKills;
+                            hq.StartDestroyerKills = savedHq.StartDestroyerKills;
+                        }
+                    }
+                }
+                MigrateLegacyProgressionOnLoad();
                 _habDebris.Clear();
                 if (data.HabDebris != null && data.HabDebris.Count > 0)
                 {
