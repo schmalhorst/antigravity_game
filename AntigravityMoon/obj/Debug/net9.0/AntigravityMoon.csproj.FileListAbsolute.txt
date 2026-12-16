@@ -256,3 +256,5 @@
 /Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/bin/Debug/net9.0/runtimes/iossimulator-x64/native/libopenal.a
 /Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/bin/Debug/net9.0/runtimes/linux-arm64/native/libopenal.so
 /Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/obj/Debug/net9.0/mgcb.tool.restore
+/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/bin/Debug/net9.0/Content/Images/Items/bio_fuel.xnb
+/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/bin/Debug/net9.0/Content/Images/Structures/drill.xnb

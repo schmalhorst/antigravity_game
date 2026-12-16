@@ -20,8 +20,10 @@ namespace AntigravityMoon
         public string EquippedSuit { get; set; }
         public string EquippedAccessory { get; set; }
         public string EquippedBag { get; set; }
+        public bool HasUnlockedDrill { get; set; }
         public List<InventoryItemData> Inventory { get; set; } = new List<InventoryItemData>();
         public List<StructureData> Structures { get; set; } = new List<StructureData>();
+        public List<WireConnectionData> Wires { get; set; } = new List<WireConnectionData>();
         public List<ExploredChunkData> Explored { get; set; } = new List<ExploredChunkData>();
 
         public struct ExploredChunkData
@@ -41,12 +43,23 @@ namespace AntigravityMoon
 
         public struct StructureData
         {
+            public string Id { get; set; }
             public string Type { get; set; }
             public float X { get; set; }
             public float Y { get; set; }
             public int RepairStage { get; set; }
             public Dictionary<string, int> ContributedMaterials { get; set; }
             public float Rotation { get; set; }
+            public int DrillLevel { get; set; }
+            public float BiofuelTimer { get; set; }
+            public Dictionary<string, int> DrillStorage { get; set; }
+        }
+
+        public struct WireConnectionData
+        {
+            public string SourceId { get; set; }
+            public string TargetId { get; set; }
+            public string WireType { get; set; }
         }
     }
 }

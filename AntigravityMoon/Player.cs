@@ -81,6 +81,7 @@ namespace AntigravityMoon
         
         // Edit Mode
         private Structure _movingStructure;
+        public bool IsMoving => _movingStructure != null;
         public bool JustPlacedStructure { get; private set; }
 
         public void StartPlacing(string structureType)
@@ -345,10 +346,9 @@ namespace AntigravityMoon
                 int y = ((int)mousePos.Y / 40) * 40;
                 Vector2 pos = new Vector2(x, y);
 
-                int placeW = 80; int placeH = 80;
-                if (_structureToPlace == "Workbench" || _structureToPlace == "Fence") { placeW = 40; placeH = 40; }
-                else if (_structureToPlace == "HAB") { placeW = 80; placeH = 80; }
-                else if (_structureToPlace == "Machinery") { placeW = 160; placeH = 160; }
+                Point dims = BuildCatalog.GetDimensions(_structureToPlace);
+                int placeW = dims.X;
+                int placeH = dims.Y;
                 Rectangle buildRect = new Rectangle((int)pos.X, (int)pos.Y, placeW, placeH);
 
                 // Check if space is clear (simple check)
@@ -364,100 +364,9 @@ namespace AntigravityMoon
 
                 if (clear)
                 {
-                    // Resource Costs
-                    bool canBuild = false;
-                    if (_structureToPlace == "Greenhouse")
+                    if (BuildCatalog.ConsumeCosts(Inventory, _structureToPlace))
                     {
-                        // Cost: 2 Rocks, 1 Crystal
-                        if (Inventory.CountItem("Rock") >= 2 && Inventory.CountItem("Crystal") >= 1)
-                        {
-                            Inventory.RemoveItems("Rock", 2);
-                            Inventory.RemoveItems("Crystal", 1);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Workbench")
-                    {
-                        // Cost: 3 Rocks
-                        if (Inventory.CountItem("Rock") >= 3)
-                        {
-                            Inventory.RemoveItems("Rock", 3);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Reactor")
-                    {
-                        if (Inventory.CountItem("Rock") >= 50 && Inventory.CountItem("Crystal") >= 30)
-                        {
-                            Inventory.RemoveItems("Rock", 50);
-                            Inventory.RemoveItems("Crystal", 30);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "HAB")
-                    {
-                         if (Inventory.CountItem("Rock") >= 60 && Inventory.CountItem("Crystal") >= 20)
-                        {
-                            Inventory.RemoveItems("Rock", 60);
-                            Inventory.RemoveItems("Crystal", 20);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Bionic Tech")
-                    {
-                         if (Inventory.CountItem("Rock") >= 40 && Inventory.CountItem("Crystal") >= 50)
-                        {
-                            Inventory.RemoveItems("Rock", 40);
-                            Inventory.RemoveItems("Crystal", 50);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Machinery")
-                    {
-                         if (Inventory.CountItem("Rock") >= 80 && Inventory.CountItem("Crystal") >= 40)
-                        {
-                            Inventory.RemoveItems("Rock", 80);
-                            Inventory.RemoveItems("Crystal", 40);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Radar")
-                    {
-                         if (Inventory.CountItem("Rock") >= 40 && Inventory.CountItem("Crystal") >= 40)
-                        {
-                            Inventory.RemoveItems("Rock", 40);
-                            Inventory.RemoveItems("Crystal", 40);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "WormHole")
-                    {
-                         if (Inventory.CountItem("Rock") >= 100 && Inventory.CountItem("Crystal") >= 100)
-                        {
-                            Inventory.RemoveItems("Rock", 100);
-                            Inventory.RemoveItems("Crystal", 100);
-                            canBuild = true;
-                        }
-                    }
-                    else if (_structureToPlace == "Fence")
-                    {
-                        // Cost: 1 Rock
-                        if (Inventory.CountItem("Rock") >= 1)
-                        {
-                            Inventory.RemoveItems("Rock", 1);
-                            canBuild = true;
-                        }
-                    }
-
-                    if (canBuild)
-                    {
-                        int w = 80; // Default building size (+25% from 64)
-                        int h = 80;
-                        if (_structureToPlace == "Workbench" || _structureToPlace == "Fence") { w = 40; h = 40; }
-                        else if (_structureToPlace == "HAB") { w = 80; h = 80; }
-                        else if (_structureToPlace == "Machinery") { w = 160; h = 160; }
-
-                        var newStructure = new Structure(pos, _structureToPlace, w, h);
+                        var newStructure = new Structure(pos, _structureToPlace, placeW, placeH);
                         newStructure.Rotation = _currentPlacementRotation;
                         entityManager.AddEntity(newStructure);
                         IsPlacing = false; // Finish placing
@@ -535,13 +444,12 @@ namespace AntigravityMoon
                 int y = ((int)_currentMouseWorldPos.Y / 40) * 40;
                 
                 string structureType = IsPlacing ? _structureToPlace : _movingStructure.Type;
-                
-                int w = 64;
-                int h = 64;
-                if (structureType == "Workbench" || structureType == "Fence") { w = 32; h = 32; }
+                Point ghostDims = BuildCatalog.GetDimensions(structureType);
+                int w = ghostDims.X;
+                int h = ghostDims.Y;
 
                 Texture2D ghostTexture = playerTexture; // Fallback
-                string key = structureType.ToLower().Replace(" ", "_");
+                string key = structureType.ToLower().Replace(" ", "_").Replace("-", "_");
                 if (textures != null && textures.ContainsKey(key))
                 {
                     ghostTexture = textures[key];

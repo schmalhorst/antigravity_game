@@ -54,7 +54,7 @@ namespace AntigravityMoon
                     continue;
                 }
 
-                string key = entity.Type.ToLower().Replace(" ", "_");
+                string key = entity.Type.ToLower().Replace(" ", "_").Replace("-", "_");
                 Color? tintColor = null;
 
                 if (entity.Type == "Ice Crystal")

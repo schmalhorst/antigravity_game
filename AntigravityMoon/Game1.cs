@@ -10,7 +10,7 @@ using System;
 
 namespace AntigravityMoon
 {
-    public class Game1 : Game
+    public partial class Game1 : Game
     {
         private GraphicsDeviceManager _graphics;
         private SpriteBatch _spriteBatch;
@@ -109,6 +109,7 @@ namespace AntigravityMoon
             LoadTexture("Structures", "workbench");
             LoadTexture("Items", "corn");
             LoadTexture("Items", "potato");
+            LoadTexture("Items", "bio_fuel");
             LoadTexture("World", "metro_alien");
             LoadTexture("World", "the_destroyer");
             LoadTexture("World", "cave_entrance");
@@ -127,6 +128,7 @@ namespace AntigravityMoon
             LoadTexture("World", "floppy");
             LoadTexture("Structures", "hab");
             LoadTexture("Structures", "machinery");
+            LoadTexture("Structures", "drill");
             LoadTexture("Structures", "fence");
             LoadTexture("Structures", "fence_vertical");
 
@@ -334,7 +336,7 @@ namespace AntigravityMoon
         private Point _contextMenuItemGridPos;
 
         // Build System
-        public enum BuildModeState { None, Menu, Placing, Editing }
+        public enum BuildModeState { None, Menu, Placing, Editing, Wiring }
         private BuildModeState _buildModeState = BuildModeState.None;
         private string _selectedBuildStructure;
         private Backpack _interactedBackpack = null;
@@ -595,13 +597,18 @@ namespace AntigravityMoon
                             }
                         }
                         
+                        // 3b. Simulate powered Drills overnight
+                        bool drillsWorked = SimulateDrillsOvernight();
+                        
                         // 4. Autosave
                         SaveGame();
                         
                         // 5. Trigger dialogue or notification
                         TriggerMorningDialogue();
                         
-                        _morningNotificationText = $"DAY {_day} - MORNING\nSTATS RESTORED\nCROPS MATURED\nAUTO-SAVED";
+                        _morningNotificationText = drillsWorked
+                            ? $"DAY {_day} - MORNING\nSTATS RESTORED\nCROPS MATURED\nDRILLS MINED OVERNIGHT\nAUTO-SAVED"
+                            : $"DAY {_day} - MORNING\nSTATS RESTORED\nCROPS MATURED\nAUTO-SAVED";
                         _morningNotificationTimer = 4.0f;
                     }
                 }
@@ -665,7 +672,7 @@ namespace AntigravityMoon
 
             if (currentKeyboardState.IsKeyDown(Keys.Escape) && !_prevKeyboardState.IsKeyDown(Keys.Escape) && !_showContributePopup)
             {
-                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu)
+                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu || _showDrillMenu || _showBionicTechMenu)
                 {
                     _showCharacterScreen = false;
                     _showInventory = false;
@@ -674,8 +681,21 @@ namespace AntigravityMoon
                     _showSpaceshipMenu = false;
                     _showColonyMenu = false;
                     _showLootMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
                     _showInventoryContextMenu = false;
                     _selectedInventorySlot = null;
+                }
+                else if (_buildModeState != BuildModeState.None)
+                {
+                    if (_wireSourceStructure != null)
+                        _wireSourceStructure = null;
+                    else
+                    {
+                        _buildModeState = BuildModeState.None;
+                        _showEditContextMenu = false;
+                        _player.CancelBuild();
+                    }
                 }
                 else
                 {
@@ -803,6 +823,9 @@ namespace AntigravityMoon
                         Structure colonyDepot = new Structure(new Vector2(1200, 600), "Colony Depot", 160, 160);
                         colonyDepot.RepairStage = 0;
                         _entityManager.AddEntity(colonyDepot);
+
+                        // Spawn rich initial starter resources around the landing site
+                        SpawnStarterResources();
                         
                         // Ensure player is at a spawn point below the ship
                         _player.Position = new Vector2(_spaceshipPosition.X + 192, _spaceshipPosition.Y + 180);
@@ -983,6 +1006,8 @@ namespace AntigravityMoon
                     _showWorkbenchMenu = false;
                     _showGreenhouseMenu = false;
                     _showSpaceshipMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
                     _showInventoryContextMenu = false;
                 }
             }
@@ -1009,6 +1034,8 @@ namespace AntigravityMoon
                     _showGreenhouseMenu = false;
                     _showSpaceshipMenu = false;
                     _showColonyMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
                     _showInventoryContextMenu = false;
                 }
             }
@@ -1412,7 +1439,7 @@ namespace AntigravityMoon
                     }
 
                     // Direct world eating: Right-clicking in world while holding food on active hotbar slot directly eats 1!
-                    if (!clickedHudSlot && !_showInventoryContextMenu && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_player.IsPlacing)
+                    if (!clickedHudSlot && !_showInventoryContextMenu && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu && !_player.IsPlacing && _buildModeState != BuildModeState.Wiring)
                     {
                         string heldItem = _player.Inventory.GetItem(_quickbarSelectedSlot, 0);
                         if (heldItem != null)
@@ -1429,7 +1456,7 @@ namespace AntigravityMoon
                 }
 
                 // Press Q to drop 1 item from active hotbar slot into the world
-                if (currentKeyboardState.IsKeyDown(Keys.Q) && !_prevKeyboardState.IsKeyDown(Keys.Q) && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu)
+                if (currentKeyboardState.IsKeyDown(Keys.Q) && !_prevKeyboardState.IsKeyDown(Keys.Q) && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu)
                 {
                     string heldItem = _player.Inventory.GetItem(_quickbarSelectedSlot, 0);
                     if (heldItem != null)
@@ -1613,7 +1640,7 @@ namespace AntigravityMoon
             }
 
             // Close Menus with Escape or moving away
-            if (_showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu)
+            if (_showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showDrillMenu || _showBionicTechMenu)
             {
                 if (currentKeyboardState.IsKeyDown(Keys.Escape))
                 {
@@ -1621,6 +1648,8 @@ namespace AntigravityMoon
                     _showGreenhouseMenu = false;
                     _showSpaceshipMenu = false;
                     _showColonyMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
                     _showContributePopup = false;
                     _interactedStructure = null;
                 }
@@ -1630,6 +1659,8 @@ namespace AntigravityMoon
                     _showGreenhouseMenu = false;
                     _showSpaceshipMenu = false;
                     _showColonyMenu = false;
+                    _showDrillMenu = false;
+                    _showBionicTechMenu = false;
                     _showContributePopup = false;
                     _interactedStructure = null;
                 }
@@ -1772,6 +1803,20 @@ namespace AntigravityMoon
                         return;
                     }
                     
+                    // Drill & Bionic Tech menus (custom layouts handled in Game1.Automation.cs)
+                    if (_showDrillMenu)
+                    {
+                        HandleDrillMenuClick(mousePos);
+                        _prevMouseState = currentMouseState;
+                        return;
+                    }
+                    if (_showBionicTechMenu)
+                    {
+                        HandleBionicTechMenuClick(mousePos);
+                        _prevMouseState = currentMouseState;
+                        return;
+                    }
+
                     // Menu Rect: Centered 600x400
                     int menuWidth = Math.Min(GraphicsDevice.Viewport.Width - 40, 600);
                     int menuHeight = 400; // Default for Workbench
@@ -1809,9 +1854,9 @@ namespace AntigravityMoon
                             if (_player.Inventory.UpgradeLevel == 0) cost = 10;
                             else if (_player.Inventory.UpgradeLevel == 1) cost = 20;
 
-                            if (cost > 0 && _player.Inventory.CountItem("Crystal") >= cost)
+                            if (cost > 0 && CountAvailableMaterial(_interactedStructure, "Crystal") >= cost)
                             {
-                                if (_player.Inventory.RemoveItems("Crystal", cost))
+                                if (ConsumeAvailableMaterial(_interactedStructure, "Crystal", cost))
                                 {
                                     if (_player.Inventory.UpgradeLevel == 0)
                                     {
@@ -1828,112 +1873,99 @@ namespace AntigravityMoon
                         }
                         else if (lanternRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Rock") >= 5 && _player.Inventory.CountItem("Crystal") >= 5)
+                            if (CountAvailableMaterial(_interactedStructure, "Rock") >= 5 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 5)
                             {
-                                _player.Inventory.RemoveItems("Rock", 5);
-                                _player.Inventory.RemoveItems("Crystal", 5);
-                                if (!_player.Inventory.AddItem("Lantern"))
+                                if (_player.Inventory.CanAddItem("Lantern"))
                                 {
-                                    _player.Inventory.AddItem("Rock", 5);
-                                    _player.Inventory.AddItem("Crystal", 5);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Rock", 5);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 5);
+                                    _player.Inventory.AddItem("Lantern");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (heatRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Rock") >= 10 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 5)
+                            if (CountAvailableMaterial(_interactedStructure, "Rock") >= 10 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 5)
                             {
-                                _player.Inventory.RemoveItems("Rock", 10);
-                                _player.Inventory.RemoveItems("Crystal", 10);
-                                _player.Inventory.RemoveItems("Metal", 5);
-                                if (!_player.Inventory.AddItem("Heat Shield"))
+                                if (_player.Inventory.CanAddItem("Heat Shield"))
                                 {
-                                    _player.Inventory.AddItem("Rock", 10);
-                                    _player.Inventory.AddItem("Crystal", 10);
-                                    _player.Inventory.AddItem("Metal", 5);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Rock", 10);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 10);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 5);
+                                    _player.Inventory.AddItem("Heat Shield");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (radRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Rock") >= 15 && _player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 8)
+                            if (CountAvailableMaterial(_interactedStructure, "Rock") >= 15 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 8)
                             {
-                                _player.Inventory.RemoveItems("Rock", 15);
-                                _player.Inventory.RemoveItems("Crystal", 15);
-                                _player.Inventory.RemoveItems("Metal", 8);
-                                if (!_player.Inventory.AddItem("Rad Shield"))
+                                if (_player.Inventory.CanAddItem("Rad Shield"))
                                 {
-                                    _player.Inventory.AddItem("Rock", 15);
-                                    _player.Inventory.AddItem("Crystal", 15);
-                                    _player.Inventory.AddItem("Metal", 8);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Rock", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 8);
+                                    _player.Inventory.AddItem("Rad Shield");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (pulseLaserRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Rock") >= 10 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 10)
+                            if (CountAvailableMaterial(_interactedStructure, "Rock") >= 10 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 10)
                             {
-                                _player.Inventory.RemoveItems("Rock", 10);
-                                _player.Inventory.RemoveItems("Crystal", 10);
-                                _player.Inventory.RemoveItems("Metal", 10);
-                                if (!_player.Inventory.AddItem("Pulse Laser"))
+                                if (_player.Inventory.CanAddItem("Pulse Laser"))
                                 {
-                                    _player.Inventory.AddItem("Rock", 10);
-                                    _player.Inventory.AddItem("Crystal", 10);
-                                    _player.Inventory.AddItem("Metal", 10);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Rock", 10);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 10);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 10);
+                                    _player.Inventory.AddItem("Pulse Laser");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (reinfSuitRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Rock") >= 15 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 15)
+                            if (CountAvailableMaterial(_interactedStructure, "Rock") >= 15 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 15)
                             {
-                                _player.Inventory.RemoveItems("Rock", 15);
-                                _player.Inventory.RemoveItems("Crystal", 10);
-                                _player.Inventory.RemoveItems("Metal", 15);
-                                if (!_player.Inventory.AddItem("Reinforced Suit"))
+                                if (_player.Inventory.CanAddItem("Reinforced Suit"))
                                 {
-                                    _player.Inventory.AddItem("Rock", 15);
-                                    _player.Inventory.AddItem("Crystal", 10);
-                                    _player.Inventory.AddItem("Metal", 15);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Rock", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 10);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 15);
+                                    _player.Inventory.AddItem("Reinforced Suit");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (plasmaLaserRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 15 && _player.Inventory.CountItem("Volcanic Ore") >= 5)
+                            if (CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 15 && CountAvailableMaterial(_interactedStructure, "Volcanic Ore") >= 5)
                             {
-                                _player.Inventory.RemoveItems("Crystal", 15);
-                                _player.Inventory.RemoveItems("Metal", 15);
-                                _player.Inventory.RemoveItems("Volcanic Ore", 5);
-                                if (!_player.Inventory.AddItem("Plasma Laser"))
+                                if (_player.Inventory.CanAddItem("Plasma Laser"))
                                 {
-                                    _player.Inventory.AddItem("Crystal", 15);
-                                    _player.Inventory.AddItem("Metal", 15);
-                                    _player.Inventory.AddItem("Volcanic Ore", 5);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Volcanic Ore", 5);
+                                    _player.Inventory.AddItem("Plasma Laser");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                         else if (radSuitRect.Contains(mousePos))
                         {
-                            if (_player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 20 && _player.Inventory.CountItem("Radioactive Slag") >= 5)
+                            if (CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 20 && CountAvailableMaterial(_interactedStructure, "Radioactive Slag") >= 5)
                             {
-                                _player.Inventory.RemoveItems("Crystal", 15);
-                                _player.Inventory.RemoveItems("Metal", 20);
-                                _player.Inventory.RemoveItems("Radioactive Slag", 5);
-                                if (!_player.Inventory.AddItem("Radiation Suit"))
+                                if (_player.Inventory.CanAddItem("Radiation Suit"))
                                 {
-                                    _player.Inventory.AddItem("Crystal", 15);
-                                    _player.Inventory.AddItem("Metal", 20);
-                                    _player.Inventory.AddItem("Radioactive Slag", 5);
-                                    _inventoryFullTimer = 2.0f;
+                                    ConsumeAvailableMaterial(_interactedStructure, "Crystal", 15);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Metal", 20);
+                                    ConsumeAvailableMaterial(_interactedStructure, "Radioactive Slag", 5);
+                                    _player.Inventory.AddItem("Radiation Suit");
                                 }
+                                else _inventoryFullTimer = 2.0f;
                             }
                         }
                     }
@@ -2111,7 +2143,10 @@ namespace AntigravityMoon
                 }
             }
             // Game World Updates (Run even if inventory is open)
-            _player.Update(gameTime, _entityManager, _camera, _tileMap, !_showInventory);
+            bool allowWorldPlayerInput = _player.IsPlacing || _player.IsMoving ||
+                (!_showInventory && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu &&
+                 _buildModeState != BuildModeState.Wiring && _buildModeState != BuildModeState.Editing && _buildModeState != BuildModeState.Menu);
+            _player.Update(gameTime, _entityManager, _camera, _tileMap, allowWorldPlayerInput);
             _camera.Position = _player.Position; // Follow player
 
             // Camera bounds clamping
@@ -2148,7 +2183,7 @@ namespace AntigravityMoon
                 _camera.Position = new Vector2(cx, cy);
             }
 
-            if (!_showInventory && _buildModeState != BuildModeState.Editing && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showLootMenu) // Wrap normal interaction logic
+            if (!_showInventory && _buildModeState != BuildModeState.Editing && _buildModeState != BuildModeState.Wiring && _buildModeState != BuildModeState.Placing && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu) // Wrap normal interaction logic
             {
                 // Check for interactions
                 if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
@@ -2206,6 +2241,18 @@ namespace AntigravityMoon
                                 else if (s.Type == "Colony Depot")
                                 {
                                     _showColonyMenu = true;
+                                    _interactedStructure = s;
+                                    _showInventory = false;
+                                }
+                                else if (s.Type == "Drill")
+                                {
+                                    _showDrillMenu = true;
+                                    _interactedStructure = s;
+                                    _showInventory = false;
+                                }
+                                else if (s.Type == "Bionic Tech")
+                                {
+                                    _showBionicTechMenu = true;
                                     _interactedStructure = s;
                                     _showInventory = false;
                                 }
@@ -2276,13 +2323,11 @@ namespace AntigravityMoon
                     }
                 }
 
-                // Auto-Respawn Logic
-                _respawnTimer += dt;
-                if (_respawnTimer >= 10f)
-                {
-                    _respawnTimer = 0f;
-                    SpawnRandomEntity();
-                }
+                // Update Drills, Power Grid, and Material Wires
+                UpdateAutomation(dt);
+
+                // Sparse Auto-Respawn Logic (plenty at start, sparse over time)
+                UpdateSparseResourceRespawn(dt);
 
                 // Alien Spawning Logic
                 bool inCave = _player.Position.Y < -500_000;
@@ -2322,9 +2367,8 @@ namespace AntigravityMoon
                             });
                         }
                         
-                        // Loot Drop
-                        _entityManager.AddEntity(new Structure(_aliens[i].Position, "Rock", 32, 32));
-                        _entityManager.AddEntity(new Structure(_aliens[i].Position + new Vector2(10, 10), "Crystal", 32, 32));
+                        // Loot Drop (generous drops to reward hunting mobs)
+                        SpawnAlienLootDrops(_aliens[i]);
                         
                         _aliens.RemoveAt(i);
                     }
@@ -2362,165 +2406,8 @@ namespace AntigravityMoon
 
 
 
-            // Toggle Build Menu
-            if (currentKeyboardState.IsKeyDown(Keys.B) && !_prevKeyboardState.IsKeyDown(Keys.B))
-            {
-                if (_buildModeState == BuildModeState.None) 
-                {
-                    _buildModeState = BuildModeState.Menu;
-                    _showInventory = false; // Close Inventory
-                }
-                else _buildModeState = BuildModeState.None;
-                
-                _showEditContextMenu = false;
-                _player.CancelBuild(); // Reset player build state
-            }
-
-            if (_buildModeState != BuildModeState.None)
-            {
-                // Handle Menu Clicks
-                if (_buildModeState == BuildModeState.Menu || _buildModeState == BuildModeState.Editing)
-                {
-                    if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
-                    {
-                        int menuWidth = 60;
-                        int menuHeight = 10 * 50 + 11 * 5; // 9 Buildings + 1 Edit
-                        int menuX = 10;
-                        int menuY = (GraphicsDevice.Viewport.Height - menuHeight) / 2;
-                        
-                        // Check Slots
-                        for (int i = 0; i < 10; i++)
-                        {
-                            Rectangle slotRect = new Rectangle(menuX + 5, menuY + 5 + i * 55, 50, 50);
-                            if (slotRect.Contains(currentMouseState.Position))
-                            {
-                                string structure = "";
-                                if (i == 0) structure = "Greenhouse";
-                                else if (i == 1) structure = "Workbench";
-                                else if (i == 2) structure = "Reactor";
-                                else if (i == 3) structure = "HAB";
-                                else if (i == 4) structure = "Bionic Tech";
-                                else if (i == 5) structure = "Machinery";
-                                else if (i == 6) structure = "Radar";
-                                else if (i == 7) structure = "WormHole"; // Case sensitive? User said WormHoles/WormHole, let's use "WormHole"
-                                else if (i == 8) structure = "Fence";
-                                
-                                if (i == 9) // Edit Button
-                                {
-                                    if (_buildModeState == BuildModeState.Menu) _buildModeState = BuildModeState.Editing;
-                                    else _buildModeState = BuildModeState.Menu;
-                                    _showEditContextMenu = false;
-                                }
-                                else if (structure != "")
-                                {
-                                    // Check costs locally for UI feedback (Strict check in Player.cs)
-                                    // Or just let Player.StartPlacing handle it? 
-                                    // Logic here: check resources -> StartPlacing.
-                                    // I'll replicate simple checks.
-                                    bool canBuild = false;
-                                    int rock = _player.Inventory.CountItem("Rock");
-                                    int crys = _player.Inventory.CountItem("Crystal");
- 
-                                    if (structure == "Greenhouse") canBuild = rock >= 2 && crys >= 1;
-                                    else if (structure == "Workbench") canBuild = rock >= 3;
-                                    else if (structure == "Reactor") canBuild = rock >= 50 && crys >= 30;
-                                    else if (structure == "HAB") canBuild = rock >= 60 && crys >= 20;
-                                    else if (structure == "Bionic Tech") canBuild = rock >= 40 && crys >= 50;
-                                    else if (structure == "Machinery") canBuild = rock >= 80 && crys >= 40;
-                                    else if (structure == "Radar") canBuild = rock >= 40 && crys >= 40;
-                                    else if (structure == "WormHole") canBuild = rock >= 100 && crys >= 100;
-                                    else if (structure == "Fence") canBuild = rock >= 1;
- 
-                                    if (canBuild)
-                                    {
-                                        _selectedBuildStructure = structure;
-                                        _buildModeState = BuildModeState.Placing;
-                                        _player.StartPlacing(structure);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Handle Edit Mode Interactions
-                if (_buildModeState == BuildModeState.Editing)
-                {
-                    Vector2 mouseWorldPos = _camera.ScreenToWorld(new Vector2(currentMouseState.X, currentMouseState.Y));
-
-                    // 1. Calculate Hovered Structure
-                    _hoveredEditStructure = null;
-                    if (!_showEditContextMenu)
-                    {
-                        foreach (var entity in _entityManager.GetEntities())
-                        {
-                            if (entity is Structure s && s.Type != "Rock" && s.Type != "Crystal" && s.Type != "Spaceship")
-                            {
-                                Rectangle bounds = s.GetBounds();
-                                
-                                if (bounds.Contains(mouseWorldPos))
-                                {
-                                    _hoveredEditStructure = s;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if (_showEditContextMenu)
-                    {
-                        // Handle Context Menu Clicks
-                        if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
-                        {
-                            Rectangle moveRect = new Rectangle((int)_editContextMenuPos.X, (int)_editContextMenuPos.Y, 80, 25);
-                            Rectangle deleteRect = new Rectangle((int)_editContextMenuPos.X, (int)_editContextMenuPos.Y + 25, 80, 25);
-                            
-                            if (moveRect.Contains(currentMouseState.Position))
-                            {
-                                // Move
-                                _player.StartMoving(_editTargetStructure);
-                                _showEditContextMenu = false;
-                            }
-                            else if (deleteRect.Contains(currentMouseState.Position))
-                            {
-                                // Delete
-                                _entityManager.RemoveEntity(_editTargetStructure);
-                                _showEditContextMenu = false;
-                            }
-                            else
-                            {
-                                _showEditContextMenu = false;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Left Click on Structure to Open Menu
-                        if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released && !_player.JustPlacedStructure)
-                        {
-                            if (_hoveredEditStructure != null)
-                            {
-                                _editTargetStructure = _hoveredEditStructure;
-                                _editContextMenuPos = new Vector2(currentMouseState.X, currentMouseState.Y);
-                                _showEditContextMenu = true;
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    _hoveredEditStructure = null; // Clear if not in edit mode
-                }
-                
-                // Handle Placement Completion
-                if (_buildModeState == BuildModeState.Placing)
-                {
-                    if (!_player.IsPlacing) // Player finished placing
-                    {
-                        _buildModeState = BuildModeState.Menu; // Return to menu
-                    }
-                }
-            }
+            // Revamped Build UI, Wire Mode & Edit Mode
+            UpdateBuildUI(currentMouseState, currentKeyboardState);
 
 
 
@@ -2540,17 +2427,24 @@ namespace AntigravityMoon
 
         private void SpawnRandomEntity()
         {
-            // Try to find a valid spot
-            for (int i = 0; i < 10; i++) // 10 attempts
+            // Scatter sparse surface respawns outward so the starting area stays sparse and encourages exploration
+            for (int i = 0; i < 12; i++)
             {
-                int x = _random.Next(0, 25) * 32; // Grid aligned
-                int y = _random.Next(0, 19) * 32;
-                Vector2 pos = new Vector2(x, y);
+                float dist = (float)(350 + _random.NextDouble() * 900);
+                float angle = (float)(_random.NextDouble() * Math.PI * 2);
+                Vector2 origin = _player.Position.Y < -500_000 ? new Vector2(560, 284) : _player.Position;
+                Vector2 pos = origin + new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * dist;
+                pos.X = MathHelper.Clamp((int)(pos.X / 32) * 32, 64, 6272);
+                pos.Y = MathHelper.Clamp((int)(pos.Y / 32) * 32, 64, 6272);
+
+                int tx = (int)Math.Floor(pos.X / TileMap.TileSize);
+                int ty = (int)Math.Floor(pos.Y / TileMap.TileSize);
+                if (_tileMap.GetTile(tx, ty) == 2) continue;
 
                 bool clear = true;
                 foreach (var entity in _entityManager.GetEntities())
                 {
-                    if (Vector2.Distance(entity.Position, pos) < 32)
+                    if (Vector2.Distance(entity.Position, pos) < 48)
                     {
                         clear = false;
                         break;
@@ -2560,14 +2454,6 @@ namespace AntigravityMoon
                 if (clear)
                 {
                     string type = _random.NextDouble() < 0.7 ? "Rock" : "Crystal";
-                    bool isHarvestable = type == "Crystal"; // Rocks harvestable? Original code said Rock is movable, Crystal harvestable. 
-                    // Let's make both harvestable for resources? 
-                    // Original Entity setup: Rock (Movable=true, Harvestable=false), Crystal (Movable=true, Harvestable=true)
-                    // But we need Rocks for building. So Rocks must be harvestable now.
-                    
-                    // Update: Rocks should be harvestable to get "Rock" item.
-                    // Let's assume Rocks are now harvestable.
-                    
                     _entityManager.AddEntity(new Entity(pos, type, true, true, true));
                     break;
                 }
@@ -2769,6 +2655,9 @@ namespace AntigravityMoon
                     }
                 }
                 _entityManager.Draw(_spriteBatch, _textures, mouseWorldPos, _tileMap);
+                
+                // Draw Automation Wires, Wiring Preview, and Drill Overlays
+                DrawAutomationWorld(gameTime, mouseWorldPos);
                 
                 // Draw Greenhouse Exterior Progress
                 foreach (var entity in _entityManager.GetEntities())
@@ -3052,6 +2941,11 @@ namespace AntigravityMoon
                 
                 // Title
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "WORKBENCH", new Vector2(menuRect.X + 24, menuRect.Top + 20), Color.White, 3);
+                int wbDrills = GetConnectedDrillsForBench(_interactedStructure).Count;
+                if (wbDrills > 0)
+                {
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"[+{wbDrills} WIRED DRILL]", new Vector2(menuRect.X + 240, menuRect.Top + 28), Color.Gold, 1.5f);
+                }
 
                 // Row 0: Bag (left) & Heat Shield (right)
                 Rectangle bagRect = new Rectangle(menuRect.X + 30, menuRect.Top + 75, 260, 60);
@@ -3074,7 +2968,7 @@ namespace AntigravityMoon
                 {
                     int bagCost = _player.Inventory.UpgradeLevel == 0 ? 10 : 20;
                     string costText = $"{bagCost} CRYSTAL";
-                    bool canUpgrade = _player.Inventory.CountItem("Crystal") >= bagCost;
+                    bool canUpgrade = CountAvailableMaterial(_interactedStructure, "Crystal") >= bagCost;
                     string bagBtnTitle = _player.Inventory.UpgradeLevel == 0 ? "CRAFT SPACE BAG" : "UPGRADE SPACE BAG";
                     _spriteBatch.Draw(_pixelTexture, bagRect, canUpgrade ? Color.Blue : Color.Gray);
                     PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, bagBtnTitle, new Vector2(bagRect.X + 10, bagRect.Y + 12), Color.White, 1.5f);
@@ -3087,43 +2981,43 @@ namespace AntigravityMoon
                 }
 
                 // 2. Heat Shield
-                bool canCraftHeat = _player.Inventory.CountItem("Rock") >= 10 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 5;
+                bool canCraftHeat = CountAvailableMaterial(_interactedStructure, "Rock") >= 10 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 5;
                 _spriteBatch.Draw(_pixelTexture, heatRect, canCraftHeat ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT HEAT SHIELD", new Vector2(heatRect.X + 10, heatRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "10 R, 10 C, 5 M", new Vector2(heatRect.X + 10, heatRect.Y + 36), canCraftHeat ? Color.White : Color.Red, 1.2f);
 
                 // 3. Lantern
-                bool canCraftLantern = _player.Inventory.CountItem("Rock") >= 5 && _player.Inventory.CountItem("Crystal") >= 5;
+                bool canCraftLantern = CountAvailableMaterial(_interactedStructure, "Rock") >= 5 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 5;
                 _spriteBatch.Draw(_pixelTexture, lanternRect, canCraftLantern ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT LANTERN", new Vector2(lanternRect.X + 10, lanternRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "5 ROCK, 5 CRYSTAL", new Vector2(lanternRect.X + 10, lanternRect.Y + 36), canCraftLantern ? Color.White : Color.Red, 1.2f);
 
                 // 4. Rad Shield
-                bool canCraftRad = _player.Inventory.CountItem("Rock") >= 15 && _player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 8;
+                bool canCraftRad = CountAvailableMaterial(_interactedStructure, "Rock") >= 15 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 8;
                 _spriteBatch.Draw(_pixelTexture, radRect, canCraftRad ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT RAD SHIELD", new Vector2(radRect.X + 10, radRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "15 R, 15 C, 8 M", new Vector2(radRect.X + 10, radRect.Y + 36), canCraftRad ? Color.White : Color.Red, 1.2f);
 
                 // 5. Pulse Laser
-                bool canCraftPulse = _player.Inventory.CountItem("Rock") >= 10 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 10;
+                bool canCraftPulse = CountAvailableMaterial(_interactedStructure, "Rock") >= 10 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 10;
                 _spriteBatch.Draw(_pixelTexture, pulseLaserRect, canCraftPulse ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT PULSE LASER", new Vector2(pulseLaserRect.X + 10, pulseLaserRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "10 R, 10 C, 10 M", new Vector2(pulseLaserRect.X + 10, pulseLaserRect.Y + 36), canCraftPulse ? Color.White : Color.Red, 1.2f);
 
                 // 6. Reinforced Suit
-                bool canCraftReinfSuit = _player.Inventory.CountItem("Rock") >= 15 && _player.Inventory.CountItem("Crystal") >= 10 && _player.Inventory.CountItem("Metal") >= 15;
+                bool canCraftReinfSuit = CountAvailableMaterial(_interactedStructure, "Rock") >= 15 && CountAvailableMaterial(_interactedStructure, "Crystal") >= 10 && CountAvailableMaterial(_interactedStructure, "Metal") >= 15;
                 _spriteBatch.Draw(_pixelTexture, reinfSuitRect, canCraftReinfSuit ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT REINF SUIT", new Vector2(reinfSuitRect.X + 10, reinfSuitRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "15 R, 10 C, 15 M", new Vector2(reinfSuitRect.X + 10, reinfSuitRect.Y + 36), canCraftReinfSuit ? Color.White : Color.Red, 1.2f);
 
                 // 7. Plasma Laser
-                bool canCraftPlasma = _player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 15 && _player.Inventory.CountItem("Volcanic Ore") >= 5;
+                bool canCraftPlasma = CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 15 && CountAvailableMaterial(_interactedStructure, "Volcanic Ore") >= 5;
                 _spriteBatch.Draw(_pixelTexture, plasmaLaserRect, canCraftPlasma ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT PLASMA LASER", new Vector2(plasmaLaserRect.X + 10, plasmaLaserRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "15 C, 15 M, 5 VOLC", new Vector2(plasmaLaserRect.X + 10, plasmaLaserRect.Y + 36), canCraftPlasma ? Color.White : Color.Red, 1.2f);
 
                 // 8. Radiation Suit
-                bool canCraftRadSuit = _player.Inventory.CountItem("Crystal") >= 15 && _player.Inventory.CountItem("Metal") >= 20 && _player.Inventory.CountItem("Radioactive Slag") >= 5;
+                bool canCraftRadSuit = CountAvailableMaterial(_interactedStructure, "Crystal") >= 15 && CountAvailableMaterial(_interactedStructure, "Metal") >= 20 && CountAvailableMaterial(_interactedStructure, "Radioactive Slag") >= 5;
                 _spriteBatch.Draw(_pixelTexture, radSuitRect, canCraftRadSuit ? Color.Blue : Color.Gray);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CRAFT RAD SUIT", new Vector2(radSuitRect.X + 10, radSuitRect.Y + 12), Color.White, 1.5f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "15 C, 20 M, 5 SLAG", new Vector2(radSuitRect.X + 10, radSuitRect.Y + 36), canCraftRadSuit ? Color.White : Color.Red, 1.2f);
@@ -3213,109 +3107,11 @@ namespace AntigravityMoon
                 }
             }
 
-            // Draw Build Menu
-            if (_buildModeState == BuildModeState.Menu || _buildModeState == BuildModeState.Editing)
-            {
-                // Draw Menu Background (Left Side Vertical)
-                int menuWidth = 60;
-                int menuHeight = 10 * 50 + 11 * 5; // 10 slots
-                int menuX = 10;
-                int menuY = (GraphicsDevice.Viewport.Height - menuHeight) / 2;
-                
-                _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX, menuY, menuWidth, menuHeight), Color.DarkGray);
-
-                // Draw Slots
-                for (int i = 0; i < 10; i++)
-                {
-                    Rectangle slotRect = new Rectangle(menuX + 5, menuY + 5 + i * 55, 50, 50);
-                    
-                    bool canBuild = true;
-                    string costText = "";
-                    
-                    if (i == 0) // Greenhouse
-                    {
-                        // Cost: 2 Rocks, 1 Crystal
-                        int rockCount = _player.Inventory.CountItem("Rock");
-                        int crystalCount = _player.Inventory.CountItem("Crystal");
-                        canBuild = rockCount >= 2 && crystalCount >= 1;
-                        costText = "2 ROCK, 1 CRYSTAL";
-                        
-                        if (_textures.ContainsKey("greenhouse")) 
-                            _spriteBatch.Draw(_textures["greenhouse"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 1) // Workbench
-                    {
-                        // Cost: 3 Rocks
-                        int rockCount = _player.Inventory.CountItem("Rock");
-                        canBuild = rockCount >= 3;
-                        costText = "3 ROCK";
-
-                        if (_textures.ContainsKey("workbench")) 
-                            _spriteBatch.Draw(_textures["workbench"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 2) // Reactor
-                    {
-                        // Cost: 50 Rock, 30 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 50 && _player.Inventory.CountItem("Crystal") >= 30;
-                        costText = "50 R, 30 C";
-                        if (_textures.ContainsKey("reactor")) _spriteBatch.Draw(_textures["reactor"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 3) // HAB
-                    {
-                        // Cost: 60 Rock, 20 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 60 && _player.Inventory.CountItem("Crystal") >= 20;
-                        costText = "60 R, 20 C";
-                        if (_textures.ContainsKey("hab")) _spriteBatch.Draw(_textures["hab"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 4) // Bionic Tech
-                    {
-                        // Cost: 40 Rock, 50 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 40 && _player.Inventory.CountItem("Crystal") >= 50;
-                        costText = "40 R, 50 C";
-                        if (_textures.ContainsKey("bionic_tech")) _spriteBatch.Draw(_textures["bionic_tech"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 5) // Machinery
-                    {
-                        // Cost: 80 Rock, 40 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 80 && _player.Inventory.CountItem("Crystal") >= 40;
-                        costText = "80 R, 40 C";
-                        if (_textures.ContainsKey("machinery")) _spriteBatch.Draw(_textures["machinery"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 6) // Radar
-                    {
-                        // Cost: 40 Rock, 40 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 40 && _player.Inventory.CountItem("Crystal") >= 40;
-                        costText = "40 R, 40 C";
-                        if (_textures.ContainsKey("radar")) _spriteBatch.Draw(_textures["radar"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 7) // WormHole
-                    {
-                        // Cost: 100 Rock, 100 Crystal
-                        canBuild = _player.Inventory.CountItem("Rock") >= 100 && _player.Inventory.CountItem("Crystal") >= 100;
-                        costText = "100 R, 100 C";
-                        if (_textures.ContainsKey("wormhole")) _spriteBatch.Draw(_textures["wormhole"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 8) // Fence
-                    {
-                        // Cost: 1 Rock
-                        canBuild = _player.Inventory.CountItem("Rock") >= 1;
-                        costText = "1 ROCK";
-                        if (_textures.ContainsKey("fence")) _spriteBatch.Draw(_textures["fence"], slotRect, canBuild ? Color.White : Color.Gray * 0.5f);
-                    }
-                    else if (i == 9) // Edit Button
-                    {
-                        _spriteBatch.Draw(_pixelTexture, slotRect, _buildModeState == BuildModeState.Editing ? Color.Green : Color.Blue);
-                        string btnText = _buildModeState == BuildModeState.Editing ? "OK" : "EDIT"; // Short text for vertical
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, btnText, new Vector2(slotRect.X + 5, slotRect.Y + 20), Color.White, 1.5f);
-                        continue; // Skip cost logic for button
-                    }
-
-                    // Draw Cost Text (Hover or Always? Let's do always for now to be clear)
-                    // Draw to the right of the slot
-                    Color textColor = canBuild ? Color.White : Color.Red;
-                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, costText, new Vector2(slotRect.Right + 10, slotRect.Y + 15), textColor, 1.5f);
-                }
-            }
+            // Draw Drill Console, Bionic Tech Bench, Revamped Build UI & Status Toast
+            DrawDrillMenu(gameTime);
+            DrawBionicTechMenu(gameTime);
+            DrawBuildUI(gameTime);
+            DrawStatusToast(gameTime);
 
             // Draw Edit Mode Context Menu
             if (_showEditContextMenu)
@@ -4316,7 +4112,7 @@ namespace AntigravityMoon
             {
                 Texture2D drawTex = null;
                 Color drawTint = Color.White;
-                string texKey = itemName.ToLower().Replace(" ", "_");
+                string texKey = itemName.ToLower().Replace(" ", "_").Replace("-", "_");
 
                 if (itemName == "Ice Crystal" && _textures.ContainsKey("crystal"))        { drawTex = _textures["crystal"];       drawTint = Color.LightCyan; }
                 else if (itemName == "Volcanic Ore" && _textures.ContainsKey("metal"))    { drawTex = _textures["metal"];         drawTint = Color.Red; }
@@ -4523,6 +4319,7 @@ namespace AntigravityMoon
             data.EquippedLantern = _player.EquippedLantern;
             data.EquippedAccessory = _player.EquippedAccessory;
             data.EquippedBag = _player.EquippedBag;
+            data.HasUnlockedDrill = _hasUnlockedDrill;
             
             // Inventory
             for (int y = 0; y < _player.Inventory.Rows; y++)
@@ -4550,14 +4347,29 @@ namespace AntigravityMoon
                 {
                     data.Structures.Add(new SaveData.StructureData
                     {
+                        Id = s.Id,
                         Type = s.Type,
                         X = s.Position.X,
                         Y = s.Position.Y,
                         RepairStage = s.RepairStage,
                         ContributedMaterials = s.ContributedMaterials.Count > 0 ? new Dictionary<string, int>(s.ContributedMaterials) : null,
-                        Rotation = s.Rotation
+                        Rotation = s.Rotation,
+                        DrillLevel = s.DrillLevel,
+                        BiofuelTimer = s.BiofuelTimer,
+                        DrillStorage = s.DrillStorage.Count > 0 ? new Dictionary<string, int>(s.DrillStorage) : null
                     });
                 }
+            }
+
+            // Wires
+            foreach (var w in _wires)
+            {
+                data.Wires.Add(new SaveData.WireConnectionData
+                {
+                    SourceId = w.SourceId,
+                    TargetId = w.TargetId,
+                    WireType = w.WireType
+                });
             }
             
             try
@@ -4588,7 +4400,10 @@ namespace AntigravityMoon
                 // Clear existing entities
                 _entityManager.Clear();
                 _aliens.Clear();
+                _wires.Clear();
+                _wireSourceStructure = null;
                 _alienSpawnTimer = 0f;
+                _hasUnlockedDrill = data.HasUnlockedDrill;
                 
                 // Update existing player instead of creating new one (preserves any references)
                 _player.Position = new Vector2(data.PlayerX, data.PlayerY);
@@ -4672,16 +4487,21 @@ namespace AntigravityMoon
                             }
                         }
 
-                        Structure s = new Structure(new Vector2(currentData.X, currentData.Y), currentData.Type, 80, 80);
-                        
-                        // Set specific sizes
-                        if (currentData.Type == "Workbench" || currentData.Type == "Fence") { s.Width = 40; s.Height = 40; }
-                        else if (currentData.Type == "HAB") { s.Width = 80; s.Height = 80; }
-                        else if (currentData.Type == "Machinery") { s.Width = 160; s.Height = 160; }
-                        else if (currentData.Type == "Spaceship") { s.Width = 384; s.Height = 168; } // Ensure Size
+                        Point dims = BuildCatalog.GetDimensions(currentData.Type);
+                        Structure s = new Structure(new Vector2(currentData.X, currentData.Y), currentData.Type, dims.X, dims.Y);
+                        if (!string.IsNullOrEmpty(currentData.Id)) s.Id = currentData.Id;
                         
                         s.Rotation = currentData.Rotation;
                         s.RepairStage = currentData.RepairStage;
+                        s.DrillLevel = currentData.DrillLevel > 0 ? currentData.DrillLevel : 1;
+                        s.BiofuelTimer = currentData.BiofuelTimer;
+                        if (currentData.DrillStorage != null)
+                        {
+                            foreach (var kvp in currentData.DrillStorage)
+                            {
+                                s.AddToDrillStorage(kvp.Key, kvp.Value);
+                            }
+                        }
                         if (currentData.ContributedMaterials != null)
                         {
                             foreach (var kvp in currentData.ContributedMaterials)
@@ -4690,6 +4510,20 @@ namespace AntigravityMoon
                             }
                         }
                         _entityManager.AddEntity(s);
+                    }
+                }
+
+                // Restore Wires
+                if (data.Wires != null)
+                {
+                    foreach (var wData in data.Wires)
+                    {
+                        _wires.Add(new WireConnection
+                        {
+                            SourceId = wData.SourceId,
+                            TargetId = wData.TargetId,
+                            WireType = wData.WireType
+                        });
                     }
                 }
 

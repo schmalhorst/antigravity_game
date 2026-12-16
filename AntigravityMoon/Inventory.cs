@@ -435,7 +435,7 @@ namespace AntigravityMoon
                     if (_items[x, y].ItemName != null)
                     {
                         string itemName = _items[x, y].ItemName;
-                        string textureKey = itemName.ToLower().Replace(" ", "_");
+                        string textureKey = itemName.ToLower().Replace(" ", "_").Replace("-", "_");
                         
                         Texture2D drawTex = null;
                         Color drawTint = Color.White;
@@ -521,6 +521,7 @@ namespace AntigravityMoon
                             else if (itemName == "Plasma Laser") color = Color.MediumPurple;
                             else if (itemName == "Reinforced Suit") color = Color.DarkOrange;
                             else if (itemName == "Radiation Suit") color = Color.GreenYellow;
+                            else if (itemName == "Bio-Fuel") color = Color.LimeGreen;
                             else if (itemName == "Space Bag") color = Color.Tan;
                             else if (itemName == "Advanced Space Bag") color = Color.Gold;
                             

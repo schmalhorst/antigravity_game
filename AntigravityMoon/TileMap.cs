@@ -244,32 +244,44 @@ namespace AntigravityMoon
 
                         // Check if it's inside one of our custom craters:
                         bool insideCrater = false;
-                        foreach (var crater in craters)
+                        bool insideStarterCrater = false;
+                        for (int cIdx = 0; cIdx < craters.Length; cIdx++)
                         {
+                            var crater = craters[cIdx];
                             float dist = (float)Math.Sqrt(Math.Pow(worldTileX - crater.X, 2) + Math.Pow(worldTileY - crater.Y, 2));
                             if (dist < crater.Radius - 1.1f) // inside floor
                             {
                                 insideCrater = true;
+                                if (cIdx == 0) insideStarterCrater = true;
                                 break;
                             }
                         }
 
-                        if (insideCrater)
+                        if (insideStarterCrater)
                         {
+                            // Starter crater has plenty of initial rocks & crystals to get started
                             double spawnRoll = chunkRandom.NextDouble();
-                            if (spawnRoll < 0.25) OnSpawnEntity?.Invoke(worldPos, "Rock");
-                            else if (spawnRoll < 0.30) OnSpawnEntity?.Invoke(worldPos, "Crystal");
-                            else if (spawnRoll < 0.315) OnSpawnEntity?.Invoke(worldPos, "metro_alien");
+                            if (spawnRoll < 0.24) OnSpawnEntity?.Invoke(worldPos, "Rock");
+                            else if (spawnRoll < 0.31) OnSpawnEntity?.Invoke(worldPos, "Crystal");
+                            else if (spawnRoll < 0.32) OnSpawnEntity?.Invoke(worldPos, "metro_alien");
+                        }
+                        else if (insideCrater)
+                        {
+                            // Distant craters reward exploration with denser clusters & alien guards
+                            double spawnRoll = chunkRandom.NextDouble();
+                            if (spawnRoll < 0.14) OnSpawnEntity?.Invoke(worldPos, "Rock");
+                            else if (spawnRoll < 0.19) OnSpawnEntity?.Invoke(worldPos, "Crystal");
+                            else if (spawnRoll < 0.22) OnSpawnEntity?.Invoke(worldPos, "metro_alien");
                         }
                         else
                         {
-                            // Don't spawn on craters
+                            // Open surface becomes sparse so players explore, hunt mobs, or build Drills
                             if (chunk.Tiles[x, y] != 2)
                             {
                                 double spawnRoll = chunkRandom.NextDouble();
-                                if (spawnRoll < 0.02) OnSpawnEntity?.Invoke(worldPos, "Rock");
-                                else if (spawnRoll < 0.03) OnSpawnEntity?.Invoke(worldPos, "Crystal");
-                                else if (spawnRoll < 0.034) OnSpawnEntity?.Invoke(worldPos, "metro_alien");
+                                if (spawnRoll < 0.0065) OnSpawnEntity?.Invoke(worldPos, "Rock");
+                                else if (spawnRoll < 0.0095) OnSpawnEntity?.Invoke(worldPos, "Crystal");
+                                else if (spawnRoll < 0.0135) OnSpawnEntity?.Invoke(worldPos, "metro_alien");
                             }
                         }
                     }

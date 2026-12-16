@@ -21,11 +21,15 @@
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Structures/spaceship_broken2.png</File>
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Structures/spaceship_broken3.png</File>
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Items/potato.png</File>
+    <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Items/bio_fuel.png</File>
+    <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Structures/drill.png</File>
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/DefaultFont.spritefont</File>
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Sounds/eerie_piano_loop.wav</File>
     <File>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Sounds/pew.wav</File>
   </SourceFiles>
   <DestFiles>
+    <File xsi:nil="true" />
+    <File xsi:nil="true" />
     <File xsi:nil="true" />
     <File xsi:nil="true" />
     <File xsi:nil="true" />
