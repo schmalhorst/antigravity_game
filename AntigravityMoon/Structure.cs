@@ -326,7 +326,9 @@ namespace AntigravityMoon
             // Draw Label only if hovering
             if (bounds.Contains(mouseWorldPos) && !string.IsNullOrEmpty(Type))
             {
-                string label = Type == "Drill" ? $"Drill Mk.{DrillLevel}" : Type;
+                string label = Type == "Drill" ? $"Drill Mk.{DrillLevel}"
+                             : (Type == "HAB" && RepairStage == 0) ? "HAB (NEEDS REPAIR)"
+                             : Type;
                 PixelTextRenderer.DrawText(spriteBatch, texture, label, new Vector2(Position.X, Position.Y - 12), Color.White, 1);
             }
         }

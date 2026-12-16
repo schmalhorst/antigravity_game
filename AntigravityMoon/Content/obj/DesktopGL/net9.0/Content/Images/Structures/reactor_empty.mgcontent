@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PipelineBuildEvent xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <SourceFile>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/Images/Structures/reactor_empty.png</SourceFile>
-  <SourceTime>2026-12-15T21:38:13.2721201-06:00</SourceTime>
+  <SourceTime>2026-12-15T22:38:19.7000991-06:00</SourceTime>
   <DestFile>/Users/johnschmalhorst/Projects/antigravity_game/AntigravityMoon/Content/bin/DesktopGL/Content/Images/Structures/reactor_empty.xnb</DestFile>
-  <DestTime>2026-12-15T22:05:57.3682431-06:00</DestTime>
+  <DestTime>2026-12-15T22:47:17.6681803-06:00</DestTime>
   <Importer>TextureImporter</Importer>
   <ImporterTime>2025-10-20T09:25:32-05:00</ImporterTime>
   <Processor>TextureProcessor</Processor>

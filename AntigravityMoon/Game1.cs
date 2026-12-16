@@ -30,6 +30,7 @@ namespace AntigravityMoon
         private float _inventoryFullTimer = 0f;
 
         private Texture2D _vignetteTexture;
+        private Texture2D _shadowTexture;
         private Song _backgroundMusic;
         private Song _tunnelMusic;   // Cinematic plucky strings — loaded from Sounds/tunnel_ambience
         private SoundEffect _laserSound;
@@ -132,6 +133,21 @@ namespace AntigravityMoon
             LoadTexture("Structures", "fence");
             LoadTexture("Structures", "fence_vertical");
 
+            // HAB Interior Pixel Art
+            LoadTexture("Hab", "hab_floor");
+            LoadTexture("Hab", "hab_wall_window");
+            LoadTexture("Hab", "hab_wall_plain");
+            LoadTexture("Hab", "hab_bed");
+            LoadTexture("Hab", "hab_locker");
+            LoadTexture("Hab", "hab_terminal");
+            LoadTexture("Hab", "hab_o2vent");
+            LoadTexture("Hab", "hab_airlock");
+            LoadTexture("Hab", "hab_rug");
+            LoadTexture("Hab", "hab_plant");
+            LoadTexture("Hab", "hab_debris_crate");
+            LoadTexture("Hab", "hab_debris_wires");
+            LoadTexture("Hab", "hab_debris_crystal");
+
             _textures["backpack"] = Content.Load<Texture2D>("Images/World/backpack");
             _textures["skull_crossbones"] = Content.Load<Texture2D>("Images/World/skull_crossbones");
             
@@ -204,6 +220,79 @@ namespace AntigravityMoon
 
             // Metal texture is now loaded from Content/Images/World/metal.png above
             _lightMaskTexture = CreateLightMaskTexture(512);
+            _shadowTexture = CreateOvalShadowTexture(64, 32);
+            GenerateAstronautStepFrames();
+        }
+
+        private Texture2D CreateOvalShadowTexture(int width, int height)
+        {
+            Texture2D tex = new Texture2D(GraphicsDevice, width, height);
+            Color[] data = new Color[width * height];
+            float rx = width / 2f;
+            float ry = height / 2f;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x + 0.5f - rx) / rx;
+                    float ny = (y + 0.5f - ry) / ry;
+                    float d = (float)Math.Sqrt(nx * nx + ny * ny);
+                    float alpha = MathHelper.Clamp(1f - d, 0f, 1f);
+                    alpha = alpha * alpha;
+                    byte a = (byte)(alpha * 255);
+                    data[y * width + x] = new Color(a, a, a, a);
+                }
+            }
+            tex.SetData(data);
+            return tex;
+        }
+
+        private void GenerateAstronautStepFrames()
+        {
+            if (!_textures.TryGetValue("astronaut", out Texture2D baseTex) || baseTex == null || baseTex == _pixelTexture)
+                return;
+
+            int w = baseTex.Width;
+            int h = baseTex.Height;
+            Color[] src = new Color[w * h];
+            baseTex.GetData(src);
+
+            int bootStartY = (int)(h * 0.78f);
+            int liftPx = Math.Max(2, (int)(h * 0.042f));
+            int midX = w / 2;
+
+            Texture2D MakeStep(bool liftLeft)
+            {
+                Color[] dst = new Color[w * h];
+                Array.Copy(src, dst, src.Length);
+                int xStart = liftLeft ? 0 : midX;
+                int xEnd = liftLeft ? midX : w;
+
+                // Clear the lifted foot strip first
+                for (int y = bootStartY; y < h; y++)
+                    for (int x = xStart; x < xEnd; x++)
+                        dst[y * w + x] = Color.Transparent;
+
+                // Shift that boot upward by liftPx for a crisp pixel-art step
+                for (int y = bootStartY; y < h; y++)
+                {
+                    int targetY = y - liftPx;
+                    if (targetY < 0) continue;
+                    for (int x = xStart; x < xEnd; x++)
+                    {
+                        Color c = src[y * w + x];
+                        if (c.A > 0)
+                            dst[targetY * w + x] = c;
+                    }
+                }
+
+                Texture2D stepTex = new Texture2D(GraphicsDevice, w, h);
+                stepTex.SetData(dst);
+                return stepTex;
+            }
+
+            _textures["astronaut_step1"] = MakeStep(true);
+            _textures["astronaut_step2"] = MakeStep(false);
         }
 
         private Texture2D CreateLightMaskTexture(int size)
@@ -248,23 +337,22 @@ namespace AntigravityMoon
                 {
                     var tex = Texture2D.FromStream(GraphicsDevice, stream);
                     
-                    // Apply ColorKey (Magenta: 255, 0, 255)
+                    // Apply ColorKey (Magenta: 255, 0, 255) and premultiply alpha for SpriteBatch.AlphaBlend
                     Color[] data = new Color[tex.Width * tex.Height];
                     tex.GetData(data);
-                    bool modified = false;
                     for (int i = 0; i < data.Length; i++)
                     {
-                        // Check for exact magenta
-                        if (data[i].R == 255 && data[i].G == 0 && data[i].B == 255)
+                        Color c = data[i];
+                        if (c.A == 0 || (c.R == 255 && c.G == 0 && c.B == 255))
                         {
                             data[i] = Color.Transparent;
-                            modified = true;
+                        }
+                        else if (c.A < 255)
+                        {
+                            data[i] = Color.FromNonPremultiplied(c.R, c.G, c.B, c.A);
                         }
                     }
-                    if (modified)
-                    {
-                        tex.SetData(data);
-                    }
+                    tex.SetData(data);
                     
                     _textures[name] = tex;
                 }
@@ -323,6 +411,7 @@ namespace AntigravityMoon
         // UI State
         private bool _showWorkbenchMenu = false;
         private bool _showGreenhouseMenu = false;
+        private bool _nearGreenhouseO2 = false;
         private List<CropData> _crops = new List<CropData>();
         private bool _showSpaceshipMenu = false;
         private bool _showColonyMenu = false;
@@ -369,7 +458,8 @@ namespace AntigravityMoon
             WaitingForRadar,
             RadarBuiltDialogue,
             WaitingForShipRepair,
-            ShipRepairedDialogue
+            ShipRepairedDialogue,
+            WaitingForHabCleanup
         }
         private StoryState _currentStoryState = StoryState.NotStarted;
         private List<string> _activeDialogueLines = new List<string>();
@@ -532,6 +622,14 @@ namespace AntigravityMoon
             }
         }
 
+        private Dictionary<string, int> GetUpgradeCostsForStructure(Structure s)
+        {
+            if (s == null) return null;
+            if (s.Type == "Colony Depot") return GetColonyUpgradeCosts(s.RepairStage);
+            if (s.Type == "HAB" || s.Type == "HAB Dome") return GetHabUpgradeCosts(s.RepairStage);
+            return GetSpaceshipUpgradeCosts(s.RepairStage);
+        }
+
         /// <summary>
         /// Commits the current typing buffer to the focused contribution field,
         /// clamping to the valid range (0 to min(inventory, still needed)).
@@ -544,7 +642,7 @@ namespace AntigravityMoon
             if (int.TryParse(_contributeTypingBuffer, out int val))
             {
                 int have = _player.Inventory.CountItem(mat);
-                var costs = GetSpaceshipUpgradeCosts(_interactedStructure != null ? _interactedStructure.RepairStage : 0);
+                var costs = GetUpgradeCostsForStructure(_interactedStructure);
                 int stillNeeded = (costs != null && costs.ContainsKey(mat)) ? costs[mat] - (_interactedStructure != null ? _interactedStructure.GetContributed(mat) : 0) : 0;
                 int maxVal = Math.Min(have, Math.Max(stillNeeded, 0));
                 _contributeAmounts[mat] = Math.Clamp(val, 0, maxVal);
@@ -562,10 +660,14 @@ namespace AntigravityMoon
             MouseState currentMouseState = Mouse.GetState();
             float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-            // Update wake-up notification timer
+            // Update wake-up notification timer & HAB airlock transition cooldown
             if (_morningNotificationTimer > 0f)
             {
                 _morningNotificationTimer -= dt;
+            }
+            if (_habTransitionCooldown > 0f)
+            {
+                _habTransitionCooldown = Math.Max(0f, _habTransitionCooldown - dt);
             }
 
             if (_isSleeping)
@@ -672,7 +774,7 @@ namespace AntigravityMoon
 
             if (currentKeyboardState.IsKeyDown(Keys.Escape) && !_prevKeyboardState.IsKeyDown(Keys.Escape) && !_showContributePopup)
             {
-                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu || _showDrillMenu || _showBionicTechMenu)
+                if (_showCharacterScreen || _showInventory || _showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showLootMenu || _showDrillMenu || _showBionicTechMenu || _showHabStorageMenu || _showHabUpgradeMenu)
                 {
                     _showCharacterScreen = false;
                     _showInventory = false;
@@ -683,8 +785,17 @@ namespace AntigravityMoon
                     _showLootMenu = false;
                     _showDrillMenu = false;
                     _showBionicTechMenu = false;
+                    _showHabStorageMenu = false;
+                    _showHabUpgradeMenu = false;
                     _showInventoryContextMenu = false;
                     _selectedInventorySlot = null;
+                }
+                else if (_inHab && _habDecorateMode)
+                {
+                    if (_movingHabFurniture != null)
+                        _movingHabFurniture = null;
+                    else
+                        _habDecorateMode = false;
                 }
                 else if (_buildModeState != BuildModeState.None)
                 {
@@ -728,7 +839,7 @@ namespace AntigravityMoon
                         {
                             string mat = _contributeMaterialKeys[_contributeFocusedField];
                             int have = _player.Inventory.CountItem(mat);
-                            var costs = GetSpaceshipUpgradeCosts(_interactedStructure.RepairStage);
+                            var costs = GetUpgradeCostsForStructure(_interactedStructure);
                             int stillNeeded = (costs != null && costs.ContainsKey(mat)) ? costs[mat] - _interactedStructure.GetContributed(mat) : 0;
                             int maxVal = Math.Min(have, stillNeeded);
                             val = Math.Clamp(val, 0, maxVal);
@@ -819,10 +930,11 @@ namespace AntigravityMoon
                         ship.RepairStage = 1;
                         _entityManager.AddEntity(ship);
 
-                        // Create Colony Depot structure at (1200, 600)
-                        Structure colonyDepot = new Structure(new Vector2(1200, 600), "Colony Depot", 160, 160);
-                        colonyDepot.RepairStage = 0;
-                        _entityManager.AddEntity(colonyDepot);
+                        // Spawn consolidated starter HAB at the colony site (1200, 600) — needs cleaning & hull repairs!
+                        ResetHabStateForNewGame();
+                        Structure starterHab = new Structure(new Vector2(1200, 600), "HAB", 100, 100);
+                        starterHab.RepairStage = 0;
+                        _entityManager.AddEntity(starterHab);
 
                         // Spawn rich initial starter resources around the landing site
                         SpawnStarterResources();
@@ -834,12 +946,11 @@ namespace AntigravityMoon
                         TriggerDialogue("L.A.I.K.A. (AI)", new List<string>
                         {
                             "System reboot complete... Hostile lunar environment detected.",
-                            "Commander, our landing thrusters failed during atmospheric entry.\nThe spaceship's systems are heavily damaged and offline.",
-                            "Oxygen levels are decaying. We must harvest local resources\nto survive, build a base, and repair our ship.",
-                            "Use your Antigravity Laser (Left Click) to harvest local\nRock and Crystal formations.",
-                            "Let's start by gathering 3 Rocks and constructing a Workbench.\nPress 'B' to open the Build Menu."
+                            "Commander, our landing thrusters failed during descent.\nThe spaceship is crashed and its life support is completely offline.",
+                            "Good news: our scanners locked onto a damaged emergency HAB dome\nsoutheast of the crash site (follow the blue beacon on your minimap)!",
+                            "Head to the HAB and press 'E' (or click it) to go inside.\nClean up the crash debris and repair its hull at the Terminal to set up camp!"
                         });
-                        _currentStoryState = StoryState.WaitingForWorkbench;
+                        _currentStoryState = StoryState.WaitingForHabCleanup;
                     }
                 }
             }
@@ -908,10 +1019,10 @@ namespace AntigravityMoon
                     {
                         TriggerDialogue("L.A.I.K.A. (AI)", new List<string>
                         {
-                            "Greenhouse established! We can now cultivate lunar crops.",
-                            "Interact with the Greenhouse console to plant seeds. Planted crops will grow over time.",
-                            "Harvest ready crops to replenish your hunger levels. Don't let your hunger bar drop to zero!",
-                            "You can sleep in the Spaceship to pass the day, restore your stats, and grow crops instantly!",
+                            "Greenhouse established! We can now cultivate lunar crops AND produce fresh Oxygen.",
+                            "Stand near your Greenhouse or open its console anytime to refill your suit O2 for free!",
+                            "Pro tip: Use Wire Mode (Press 'B' -> WIRE) to pipe your Greenhouse to the HAB\nso stepping inside automatically recharges your oxygen!",
+                            "You can sleep in your HAB bed to pass the day, restore your stats, and grow crops instantly!",
                             "Now, let's explore the lunar caves. Head to a cave entrance (marked by dark holes on the surface).",
                             "Build Fences (cost: 1 rock) to protect your base structures from being overrun by cave mobs!"
                         });
@@ -1008,6 +1119,8 @@ namespace AntigravityMoon
                     _showSpaceshipMenu = false;
                     _showDrillMenu = false;
                     _showBionicTechMenu = false;
+                    _showHabStorageMenu = false;
+                    _showHabUpgradeMenu = false;
                     _showInventoryContextMenu = false;
                 }
             }
@@ -1036,6 +1149,8 @@ namespace AntigravityMoon
                     _showColonyMenu = false;
                     _showDrillMenu = false;
                     _showBionicTechMenu = false;
+                    _showHabStorageMenu = false;
+                    _showHabUpgradeMenu = false;
                     _showInventoryContextMenu = false;
                 }
             }
@@ -1057,115 +1172,137 @@ namespace AntigravityMoon
                 if (_minimapSize > 2) _minimapSize = 1;
             }
 
-            // Update Exploration
-            _tileMap.Explore(_player.Position, 300f); // 300px radius
-
-            // --- Stardew Valley Tunnel Teleportation ---
-            int currentTileX = (int)Math.Floor(_player.Position.X / TileMap.TileSize);
-            int currentTileY = (int)Math.Floor(_player.Position.Y / TileMap.TileSize);
-            int currentTile = _tileMap.GetTile(currentTileX, currentTileY);
-
-            bool nearEntrance = false;
-            bool nearExit = false;
-
-            for (int dx = -2; dx <= 2; dx++)
+            // Update Exploration (only when outside HAB)
+            bool consumedEKey = false;
+            if (!_inHab)
             {
-                for (int dy = -2; dy <= 2; dy++)
-                {
-                    int tile = _tileMap.GetTile(currentTileX + dx, currentTileY + dy);
-                    if (tile == 3) nearEntrance = true;
-                    if (tile == 6) nearExit = true;
-                }
-            }
+                _tileMap.Explore(_player.Position, 300f); // 300px radius
 
-            if (nearEntrance && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
-            {
-                // Find nearest entrance tile in the 5x5 grid around the player
-                int bestX = 0;
-                int bestY = 0;
-                float minDist = float.MaxValue;
+                // --- Stardew Valley Tunnel Teleportation & HAB Entry ---
+                int currentTileX = (int)Math.Floor(_player.Position.X / TileMap.TileSize);
+                int currentTileY = (int)Math.Floor(_player.Position.Y / TileMap.TileSize);
+                int currentTile = _tileMap.GetTile(currentTileX, currentTileY);
+
+                bool nearEntrance = false;
+                bool nearExit = false;
+
                 for (int dx = -2; dx <= 2; dx++)
                 {
                     for (int dy = -2; dy <= 2; dy++)
                     {
-                        int tx = currentTileX + dx;
-                        int ty = currentTileY + dy;
-                        if (_tileMap.GetTile(tx, ty) == 3)
-                        {
-                            float dist = Vector2.Distance(_player.Position, new Vector2(tx * 64, ty * 64));
-                            if (dist < minDist)
-                            {
-                                minDist = dist;
-                                bestX = tx;
-                                bestY = ty;
-                            }
-                        }
+                        int tile = _tileMap.GetTile(currentTileX + dx, currentTileY + dy);
+                        if (tile == 3) nearEntrance = true;
+                        if (tile == 6) nearExit = true;
                     }
                 }
 
-                // Warp Y depending on the entrance coordinate
-                if (bestX == 15 && bestY == 45) // Dark Caves
+                if (nearEntrance && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
                 {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 1_024_000);
-                }
-                else if (bestX == 75 && bestY == 20) // Ice Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 2_048_000);
-                }
-                else if (bestX == 20 && bestY == 80) // Volcanic Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 3_072_000);
-                }
-                else if (bestX == 80 && bestY == 80) // Radioactive Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 4_096_000);
-                }
-            }
-            else if (nearExit && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
-            {
-                // Warp back to surface depending on current Y coordinate range
-                if (_player.Position.Y < -3_500_000) // Radioactive Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 4_096_000);
-                }
-                else if (_player.Position.Y < -2_500_000) // Volcanic Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 3_072_000);
-                }
-                else if (_player.Position.Y < -1_500_000) // Ice Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 2_048_000);
-                }
-                else if (_player.Position.Y < -500_000) // Dark Caves
-                {
-                    _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 1_024_000);
-                }
-            }
+                    consumedEKey = true;
+                    // Find nearest entrance tile in the 5x5 grid around the player
+                    int bestX = 0;
+                    int bestY = 0;
+                    float minDist = float.MaxValue;
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        for (int dy = -2; dy <= 2; dy++)
+                        {
+                            int tx = currentTileX + dx;
+                            int ty = currentTileY + dy;
+                            if (_tileMap.GetTile(tx, ty) == 3)
+                            {
+                                float dist = Vector2.Distance(_player.Position, new Vector2(tx * 64, ty * 64));
+                                if (dist < minDist)
+                                {
+                                    minDist = dist;
+                                    bestX = tx;
+                                    bestY = ty;
+                                }
+                            }
+                        }
+                    }
 
-            // --- Lava Tunnel Detection ---
-            bool nearTunnel = _player.Position.Y < -500_000;
-            if (nearTunnel && !_inTunnel)
-            {
-                _inTunnel = true;
-                // Swap to tunnel music
-                if (_tunnelMusic != null)
-                {
-                    MediaPlayer.Stop();
-                    MediaPlayer.IsRepeating = true;
-                    MediaPlayer.Volume = 0.6f;
-                    MediaPlayer.Play(_tunnelMusic);
+                    // Warp Y depending on the entrance coordinate
+                    if (bestX == 15 && bestY == 45) // Dark Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 1_024_000);
+                    }
+                    else if (bestX == 75 && bestY == 20) // Ice Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 2_048_000);
+                    }
+                    else if (bestX == 20 && bestY == 80) // Volcanic Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 3_072_000);
+                    }
+                    else if (bestX == 80 && bestY == 80) // Radioactive Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y - 4_096_000);
+                    }
                 }
-            }
-            else if (!nearTunnel && _inTunnel)
-            {
-                _inTunnel = false;
-                // Swap back to background music
-                if (_backgroundMusic != null)
+                else if (nearExit && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
                 {
-                    MediaPlayer.Stop();
-                    MediaPlayer.IsRepeating = true;
-                    MediaPlayer.Volume = 0.5f;
-                    MediaPlayer.Play(_backgroundMusic);
+                    consumedEKey = true;
+                    // Warp back to surface depending on current Y coordinate range
+                    if (_player.Position.Y < -3_500_000) // Radioactive Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 4_096_000);
+                    }
+                    else if (_player.Position.Y < -2_500_000) // Volcanic Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 3_072_000);
+                    }
+                    else if (_player.Position.Y < -1_500_000) // Ice Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 2_048_000);
+                    }
+                    else if (_player.Position.Y < -500_000) // Dark Caves
+                    {
+                        _player.Position = new Vector2(_player.Position.X, _player.Position.Y + 1_024_000);
+                    }
+                }
+                else if (_habTransitionCooldown <= 0f && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E) &&
+                         !_showInventory && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu &&
+                         !_showColonyMenu && !_showLootMenu && !_showDrillMenu && !_showBionicTechMenu &&
+                         _buildModeState == BuildModeState.None)
+                {
+                    Structure nearHab = FindNearbyHab();
+                    if (nearHab != null)
+                    {
+                        consumedEKey = true;
+                        EnterHab(nearHab);
+                        _prevKeyboardState = currentKeyboardState;
+                        _prevMouseState = currentMouseState;
+                        base.Update(gameTime);
+                        return;
+                    }
+                }
+
+                // --- Lava Tunnel Detection ---
+                bool nearTunnel = _player.Position.Y < -500_000;
+                if (nearTunnel && !_inTunnel)
+                {
+                    _inTunnel = true;
+                    // Swap to tunnel music
+                    if (_tunnelMusic != null)
+                    {
+                        MediaPlayer.Stop();
+                        MediaPlayer.IsRepeating = true;
+                        MediaPlayer.Volume = 0.6f;
+                        MediaPlayer.Play(_tunnelMusic);
+                    }
+                }
+                else if (!nearTunnel && _inTunnel)
+                {
+                    _inTunnel = false;
+                    // Swap back to background music
+                    if (_backgroundMusic != null)
+                    {
+                        MediaPlayer.Stop();
+                        MediaPlayer.IsRepeating = true;
+                        MediaPlayer.Volume = 0.5f;
+                        MediaPlayer.Play(_backgroundMusic);
+                    }
                 }
             }
 
@@ -1639,6 +1776,172 @@ namespace AntigravityMoon
                 }
             }
 
+            // Centralized Contribution Popup Click Consumer (works for Spaceship, Colony Depot, AND HAB!)
+            if (_showContributePopup && _interactedStructure != null &&
+                currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
+            {
+                Vector2 mousePos = new Vector2(currentMouseState.X, currentMouseState.Y);
+                int popW = 380;
+                int popH = 60 + _contributeMaterialKeys.Count * 65 + 60;
+                int popX = (GraphicsDevice.Viewport.Width - popW) / 2;
+                int popY = (GraphicsDevice.Viewport.Height - popH) / 2;
+                
+                var upgradeCosts = GetUpgradeCostsForStructure(_interactedStructure);
+                bool clickedInside = false;
+                
+                for (int i = 0; i < _contributeMaterialKeys.Count; i++)
+                {
+                    string mat = _contributeMaterialKeys[i];
+                    int rowY = popY + 55 + i * 65 + 18;
+                    
+                    Rectangle minusBtn = new Rectangle(popX + 30, rowY, 35, 30);
+                    Rectangle plusBtn = new Rectangle(popX + 310, rowY, 35, 30);
+                    Rectangle numField = new Rectangle(popX + 75, rowY, 225, 30);
+                    
+                    if (minusBtn.Contains(mousePos))
+                    {
+                        int current = _contributeAmounts[mat];
+                        if (current > 0) _contributeAmounts[mat] = current - 1;
+                        if (_contributeFocusedField == i) _contributeTypingBuffer = _contributeAmounts[mat].ToString();
+                        clickedInside = true;
+                    }
+                    else if (plusBtn.Contains(mousePos))
+                    {
+                        int current = _contributeAmounts[mat];
+                        int have = _player.Inventory.CountItem(mat);
+                        int stillNeeded = (upgradeCosts != null && upgradeCosts.ContainsKey(mat)) ? 
+                            upgradeCosts[mat] - _interactedStructure.GetContributed(mat) : 0;
+                        int maxAdd = Math.Min(have, stillNeeded);
+                        if (current < maxAdd) _contributeAmounts[mat] = current + 1;
+                        if (_contributeFocusedField == i) _contributeTypingBuffer = _contributeAmounts[mat].ToString();
+                        clickedInside = true;
+                    }
+                    else if (numField.Contains(mousePos))
+                    {
+                        if (_contributeFocusedField >= 0 && _contributeFocusedField < _contributeMaterialKeys.Count)
+                        {
+                            CommitContributeTyping();
+                        }
+                        _contributeFocusedField = i;
+                        _contributeTypingBuffer = _contributeAmounts[mat].ToString();
+                        clickedInside = true;
+                    }
+                }
+                
+                Rectangle confirmBtn = new Rectangle(popX + 30, popY + popH - 55, 140, 40);
+                Rectangle cancelBtn = new Rectangle(popX + 210, popY + popH - 55, 140, 40);
+                
+                if (confirmBtn.Contains(mousePos))
+                {
+                    CommitContributeTyping();
+                    
+                    bool contributed = false;
+                    foreach (var mat in _contributeMaterialKeys)
+                    {
+                        int amount = _contributeAmounts[mat];
+                        if (amount > 0)
+                        {
+                            _player.Inventory.RemoveItems(mat, amount);
+                            _interactedStructure.ContributeMaterial(mat, amount);
+                            contributed = true;
+                        }
+                    }
+                    
+                    if (contributed && upgradeCosts != null)
+                    {
+                        bool allMet = true;
+                        foreach (var cost in upgradeCosts)
+                        {
+                            if (_interactedStructure.GetContributed(cost.Key) < cost.Value)
+                            {
+                                allMet = false;
+                                break;
+                            }
+                        }
+                        if (allMet)
+                        {
+                            int prevStage = _interactedStructure.RepairStage;
+                            _interactedStructure.ClearContributions();
+                            _interactedStructure.UpgradeRepairStage();
+                            
+                            if (_interactedStructure.Type == "Colony Depot")
+                            {
+                                if (prevStage == 0)
+                                {
+                                    var habDome = new Structure(new Vector2(_interactedStructure.Position.X - 140, _interactedStructure.Position.Y), "HAB Dome", 120, 120);
+                                    _entityManager.AddEntity(habDome);
+                                }
+                                else if (prevStage == 1)
+                                {
+                                    var reactor = new Structure(new Vector2(_interactedStructure.Position.X + 180, _interactedStructure.Position.Y), "Reactor", 80, 80);
+                                    _entityManager.AddEntity(reactor);
+                                }
+                                else if (prevStage == 2)
+                                {
+                                    var defNode = new Structure(new Vector2(_interactedStructure.Position.X, _interactedStructure.Position.Y + 180), "Defense Node", 80, 80);
+                                    _entityManager.AddEntity(defNode);
+                                }
+                            }
+                            else if (_interactedStructure.Type == "HAB" || _interactedStructure.Type == "HAB Dome")
+                            {
+                                OnHabUpgraded(_interactedStructure);
+                            }
+                        }
+                    }
+                    
+                    _showContributePopup = false;
+                    clickedInside = true;
+                }
+                else if (cancelBtn.Contains(mousePos))
+                {
+                    _showContributePopup = false;
+                    clickedInside = true;
+                }
+                
+                if (!clickedInside && _contributeFocusedField >= 0)
+                {
+                    CommitContributeTyping();
+                    _contributeFocusedField = -1;
+                }
+                
+                _prevMouseState = currentMouseState;
+                _prevKeyboardState = currentKeyboardState;
+                base.Update(gameTime);
+                return;
+            }
+
+            // --- HAB INTERIOR UPDATE BRANCH ---
+            if (_inHab)
+            {
+                UpdateHabInterior(gameTime, currentKeyboardState, currentMouseState);
+
+                // Keep exterior crops, drills & toasts ticking gently while inside!
+                foreach (var entity in _entityManager.GetEntities())
+                {
+                    if (entity is Structure s) s.Update(dt);
+                }
+                UpdateAutomation(dt);
+
+                // Handle Save Button Click inside HAB too
+                Rectangle saveBtnHab = new Rectangle(GraphicsDevice.Viewport.Width - 50, GraphicsDevice.Viewport.Height - 50, 40, 40);
+                if (currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released)
+                {
+                    if (saveBtnHab.Contains(currentMouseState.Position))
+                        SaveGame();
+                }
+
+                if (_saveAnimationTimer > 0)
+                {
+                    _saveAnimationTimer -= dt;
+                    if (_saveAnimationTimer < 0) _saveAnimationTimer = 0;
+                }
+
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
+            }
+
             // Close Menus with Escape or moving away
             if (_showWorkbenchMenu || _showGreenhouseMenu || _showSpaceshipMenu || _showColonyMenu || _showDrillMenu || _showBionicTechMenu)
             {
@@ -1670,138 +1973,6 @@ namespace AntigravityMoon
                 {
                     // Check UI bounds (Dynamic)
                     Vector2 mousePos = new Vector2(currentMouseState.X, currentMouseState.Y);
-
-                    // Centralized Contribution Popup (Top Priority Click Consumer)
-                    if (_showContributePopup && _interactedStructure != null)
-                    {
-                        int popW = 380;
-                        int popH = 60 + _contributeMaterialKeys.Count * 65 + 60;
-                        int popX = (GraphicsDevice.Viewport.Width - popW) / 2;
-                        int popY = (GraphicsDevice.Viewport.Height - popH) / 2;
-                        
-                        var upgradeCosts = _interactedStructure.Type == "Colony Depot" ? 
-                            GetColonyUpgradeCosts(_interactedStructure.RepairStage) : 
-                            GetSpaceshipUpgradeCosts(_interactedStructure.RepairStage);
-                        
-                        bool clickedInside = false;
-                        
-                        for (int i = 0; i < _contributeMaterialKeys.Count; i++)
-                        {
-                            string mat = _contributeMaterialKeys[i];
-                            int rowY = popY + 55 + i * 65 + 18;
-                            
-                            Rectangle minusBtn = new Rectangle(popX + 30, rowY, 35, 30);
-                            Rectangle plusBtn = new Rectangle(popX + 310, rowY, 35, 30);
-                            Rectangle numField = new Rectangle(popX + 75, rowY, 225, 30);
-                            
-                            if (minusBtn.Contains(mousePos))
-                            {
-                                int current = _contributeAmounts[mat];
-                                if (current > 0) _contributeAmounts[mat] = current - 1;
-                                if (_contributeFocusedField == i) _contributeTypingBuffer = _contributeAmounts[mat].ToString();
-                                clickedInside = true;
-                            }
-                            else if (plusBtn.Contains(mousePos))
-                            {
-                                int current = _contributeAmounts[mat];
-                                int have = _player.Inventory.CountItem(mat);
-                                int stillNeeded = (upgradeCosts != null && upgradeCosts.ContainsKey(mat)) ? 
-                                    upgradeCosts[mat] - _interactedStructure.GetContributed(mat) : 0;
-                                int maxAdd = Math.Min(have, stillNeeded);
-                                if (current < maxAdd) _contributeAmounts[mat] = current + 1;
-                                if (_contributeFocusedField == i) _contributeTypingBuffer = _contributeAmounts[mat].ToString();
-                                clickedInside = true;
-                            }
-                            else if (numField.Contains(mousePos))
-                            {
-                                if (_contributeFocusedField >= 0 && _contributeFocusedField < _contributeMaterialKeys.Count)
-                                {
-                                    CommitContributeTyping();
-                                }
-                                _contributeFocusedField = i;
-                                _contributeTypingBuffer = _contributeAmounts[mat].ToString();
-                                clickedInside = true;
-                            }
-                        }
-                        
-                        Rectangle confirmBtn = new Rectangle(popX + 30, popY + popH - 55, 140, 40);
-                        Rectangle cancelBtn = new Rectangle(popX + 210, popY + popH - 55, 140, 40);
-                        
-                        if (confirmBtn.Contains(mousePos))
-                        {
-                            CommitContributeTyping();
-                            
-                            bool contributed = false;
-                            foreach (var mat in _contributeMaterialKeys)
-                            {
-                                int amount = _contributeAmounts[mat];
-                                if (amount > 0)
-                                {
-                                    _player.Inventory.RemoveItems(mat, amount);
-                                    _interactedStructure.ContributeMaterial(mat, amount);
-                                    contributed = true;
-                                }
-                            }
-                            
-                            if (contributed && upgradeCosts != null)
-                            {
-                                bool allMet = true;
-                                foreach (var cost in upgradeCosts)
-                                {
-                                    if (_interactedStructure.GetContributed(cost.Key) < cost.Value)
-                                    {
-                                        allMet = false;
-                                        break;
-                                    }
-                                }
-                                if (allMet)
-                                {
-                                    int prevStage = _interactedStructure.RepairStage;
-                                    _interactedStructure.ClearContributions();
-                                    _interactedStructure.UpgradeRepairStage();
-                                    
-                                    if (_interactedStructure.Type == "Colony Depot")
-                                    {
-                                        if (prevStage == 0)
-                                        {
-                                            var habDome = new Structure(new Vector2(_interactedStructure.Position.X - 140, _interactedStructure.Position.Y), "HAB Dome", 120, 120);
-                                            _entityManager.AddEntity(habDome);
-                                        }
-                                        else if (prevStage == 1)
-                                        {
-                                            var reactor = new Structure(new Vector2(_interactedStructure.Position.X + 180, _interactedStructure.Position.Y), "Reactor", 80, 80);
-                                            _entityManager.AddEntity(reactor);
-                                        }
-                                        else if (prevStage == 2)
-                                        {
-                                            var defNode = new Structure(new Vector2(_interactedStructure.Position.X, _interactedStructure.Position.Y + 180), "Defense Node", 80, 80);
-                                            _entityManager.AddEntity(defNode);
-                                        }
-                                    }
-                                }
-                            }
-                            
-                            _showContributePopup = false;
-                            clickedInside = true;
-                        }
-                        else if (cancelBtn.Contains(mousePos))
-                        {
-                            _showContributePopup = false;
-                            clickedInside = true;
-                        }
-                        
-                        if (!clickedInside)
-                        {
-                            if (_contributeFocusedField >= 0)
-                            {
-                                CommitContributeTyping();
-                                _contributeFocusedField = -1;
-                            }
-                        }
-                        
-                        _prevMouseState = currentMouseState;
-                        return;
-                    }
                     
                     // Drill & Bionic Tech menus (custom layouts handled in Game1.Automation.cs)
                     if (_showDrillMenu)
@@ -2008,8 +2179,14 @@ namespace AntigravityMoon
 
                         int harvestYOffset = startYOffset + (_crops.Count * buttonSpacing) + 20;
                         Rectangle harvestBtnRect = new Rectangle(menuRect.X + 50, menuRect.Top + harvestYOffset, 300, 60);
-                        
-                        if (harvestBtnRect.Contains(mousePos))
+                        Rectangle refillO2BtnRect = new Rectangle(menuRect.X + 370, menuRect.Top + harvestYOffset, 190, 60);
+
+                        if (refillO2BtnRect.Contains(mousePos))
+                        {
+                            _player.RefillOxygen();
+                            ShowToast("SUIT OXYGEN REFILLED FROM GREENHOUSE!", Color.LimeGreen, 2.5f);
+                        }
+                        else if (harvestBtnRect.Contains(mousePos))
                         {
                              if (_interactedStructure != null && _interactedStructure.IsReadyToHarvest)
                              {
@@ -2037,36 +2214,15 @@ namespace AntigravityMoon
                     }
                     else if (_showSpaceshipMenu)
                     {
-                        int spWidth = 350;
-                        int spHeight = 400;
+                        int spWidth = 360;
+                        int spHeight = 360;
                         int spX = (GraphicsDevice.Viewport.Width - spWidth) / 2;
                         int spY = (GraphicsDevice.Viewport.Height - spHeight) / 2;
                         
-                        Rectangle refillBtn = new Rectangle(spX + 50, spY + 60, 250, 40);
-                        Rectangle sleepBtn = new Rectangle(spX + 50, spY + 110, 250, 40);
-                        Rectangle upgradeBtn = new Rectangle(spX + 50, spY + 160, 250, 40);
-                        Rectangle exitBtn = new Rectangle(spX + 300, spY + 10, 40, 40);
+                        Rectangle upgradeBtn = new Rectangle(spX + 55, spY + 125, 250, 40);
+                        Rectangle exitBtn = new Rectangle(spX + spWidth - 50, spY + 10, 40, 40);
 
-                        if (refillBtn.Contains(mousePos))
-                        {
-                            if (_player.Inventory.RemoveItems("Rock", 2))
-                            {
-                                _player.RefillOxygen();
-                                _showSpaceshipMenu = false;
-                                _prevMouseState = currentMouseState;
-                                return;
-                            }
-                        }
-                        else if (sleepBtn.Contains(mousePos) && !_showContributePopup)
-                        {
-                            _isSleeping = true;
-                            _sleepTimer = 0f;
-                            _sleepTriggered = false;
-                            _showSpaceshipMenu = false;
-                            _prevMouseState = currentMouseState;
-                            return;
-                        }
-                        else if (_interactedStructure != null && _interactedStructure.RepairStage < 4 && upgradeBtn.Contains(mousePos) && !_showContributePopup)
+                        if (_interactedStructure != null && _interactedStructure.RepairStage < 4 && upgradeBtn.Contains(mousePos) && !_showContributePopup)
                         {
                             var upgradeCosts = GetSpaceshipUpgradeCosts(_interactedStructure.RepairStage);
                             if (upgradeCosts != null)
@@ -2256,6 +2412,11 @@ namespace AntigravityMoon
                                     _interactedStructure = s;
                                     _showInventory = false;
                                 }
+                                else if (s.Type == "HAB" || s.Type == "HAB Dome")
+                                {
+                                    EnterHab(s);
+                                    break;
+                                }
                                 else if (s.Type == "WormHole")
                                 {
                                     // Teleport Logic
@@ -2298,7 +2459,7 @@ namespace AntigravityMoon
             }
 
                 
-                if (currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
+                if (!consumedEKey && currentKeyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
                 {
                     foreach (var crop in _crops)
                     {
@@ -2314,13 +2475,24 @@ namespace AntigravityMoon
 
             }
 
-                // Update Structures
+                // Update Structures & Greenhouse passive O2 proximity recharge
+                bool nearGreenhouseO2 = false;
+                Vector2 playerCenterPos = _player.Position + new Vector2(20, 20);
                 foreach (var entity in _entityManager.GetEntities())
                 {
                     if (entity is Structure s)
                     {
                         s.Update(dt);
+                        if (s.Type == "Greenhouse" && Vector2.Distance(playerCenterPos, s.GetCenter()) <= 115f)
+                        {
+                            nearGreenhouseO2 = true;
+                        }
                     }
+                }
+                _nearGreenhouseO2 = nearGreenhouseO2;
+                if (nearGreenhouseO2 && _player.Oxygen < 100f)
+                {
+                    _player.Oxygen = Math.Min(100f, _player.Oxygen + 16f * dt);
                 }
 
                 // Update Drills, Power Grid, and Material Wires
@@ -2616,7 +2788,10 @@ namespace AntigravityMoon
         viewHalfW * 2,
         viewHalfH * 2
     );
-    _tileMap.Draw(_spriteBatch, _textures, _pixelTexture, cameraRect, gameTime.TotalGameTime.TotalSeconds);
+    if (!_inHab)
+    {
+        _tileMap.Draw(_spriteBatch, _textures, _pixelTexture, cameraRect, gameTime.TotalGameTime.TotalSeconds);
+    }
             
             if (_currentGameState == GameState.Intro)
             {
@@ -2625,6 +2800,11 @@ namespace AntigravityMoon
                  int targetHeight = (int)(targetWidth * ((float)_spaceshipTexture.Height / _spaceshipTexture.Width));
                  
                  _spriteBatch.Draw(_spaceshipTexture, new Rectangle((int)_spaceshipPosition.X, (int)_spaceshipPosition.Y, targetWidth, targetHeight), Color.White);
+            }
+            else if (_currentGameState == GameState.Playing && _inHab)
+            {
+                Vector2 mouseWorldPos = _camera.ScreenToWorld(new Vector2(Mouse.GetState().X, Mouse.GetState().Y));
+                DrawHabInteriorWorld(gameTime, mouseWorldPos);
             }
             else if (_currentGameState == GameState.Playing)
             {
@@ -2709,12 +2889,12 @@ namespace AntigravityMoon
                 // Backpack entity Type is "Backpack". ToLower is "backpack".
                 // So EntityManager should handle it correctly now that signatures match.
                 
-                // Draw Aliens
+                // Draw Aliens (animated, preserving kids' original art!)
                 foreach (var alien in _aliens)
                 {
                     string textureKey = alien.Type.ToLower();
                     Texture2D tex = _textures.ContainsKey(textureKey) ? _textures[textureKey] : _pixelTexture;
-                    alien.Draw(_spriteBatch, tex, mouseWorldPos);
+                    alien.Draw(_spriteBatch, tex, mouseWorldPos, _shadowTexture);
                 }
 
                 // Draw Lasers
@@ -2733,7 +2913,7 @@ namespace AntigravityMoon
                     DrawLine(_spriteBatch, _pixelTexture, particle.Start, offsetEnd, Color.Yellow * alpha, 3);
                 }
 
-                _player.Draw(_spriteBatch, _textures.ContainsKey("astronaut") ? _textures["astronaut"] : _pixelTexture, _textures);
+                _player.Draw(_spriteBatch, _textures.ContainsKey("astronaut") ? _textures["astronaut"] : _pixelTexture, _textures, _shadowTexture, false);
 
                 // --- Cavern world-space shadow and lighting ---
                 bool inDarkCaves = _player.Position.Y < -500_000 && _player.Position.Y > -1_500_000;
@@ -2836,47 +3016,65 @@ namespace AntigravityMoon
                 }
             // Draw Oxygen Bar
             int oBuff = _player.GetTotalOxygenBuff();
-            string oText = oBuff > 0 ? $"OXYJIN (+{oBuff}% SLOWER)" : "OXYJIN";
-            Color oColor = oBuff > 0 ? Color.LimeGreen : Color.White;
+            bool habO2Linked = _inHab && IsHabConnectedToGreenhouse();
+            string oText = _inHab
+                ? (habO2Linked ? (_player.Oxygen < 99.5f ? "OXYJIN (GREENHOUSE LINK - CHARGING)" : "OXYJIN (GREENHOUSE LINK - FULL)") : "OXYJIN (HAB - SAFE)")
+                : (_nearGreenhouseO2 ? (_player.Oxygen < 99.5f ? "OXYJIN (GREENHOUSE - CHARGING)" : "OXYJIN (GREENHOUSE - FULL)")
+                : (oBuff > 0 ? $"OXYJIN (+{oBuff}% SLOWER)" : "OXYJIN"));
+            Color oColor = (_inHab || _nearGreenhouseO2) ? (habO2Linked || _nearGreenhouseO2 ? Color.LimeGreen : Color.Cyan) : (oBuff > 0 ? Color.LimeGreen : Color.White);
             PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, oText, new Vector2(20, 180), oColor, 2);
             _spriteBatch.Draw(_pixelTexture, new Rectangle(20, 210, 400, 40), Color.Gray);
-            _spriteBatch.Draw(_pixelTexture, new Rectangle(20, 210, (int)(_player.Oxygen * 4), 40), Color.CornflowerBlue);
+            _spriteBatch.Draw(_pixelTexture, new Rectangle(20, 210, (int)(_player.Oxygen * 4), 40), (habO2Linked || _nearGreenhouseO2) ? Color.MediumSpringGreen : (_inHab ? Color.DeepSkyBlue : Color.CornflowerBlue));
 
-            // Draw Control Labels (Centered)
-            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS B TO BUILD", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 20), Color.White, 2);
-            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS I FOR INVENTORY", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 60), Color.White, 2);
-            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SCROLL / Z X TO ZOOM", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 100), Color.Gray, 2);
-
-            // Transition Prompts (Screen Space Center)
-            int drawTileX = (int)Math.Floor(_player.Position.X / TileMap.TileSize);
-            int drawTileY = (int)Math.Floor(_player.Position.Y / TileMap.TileSize);
-            
-            bool nearPromptEntrance = false;
-            bool nearPromptExit = false;
-            
-            for (int dx = -2; dx <= 2; dx++)
+            if (_inHab)
             {
-                for (int dy = -2; dy <= 2; dy++)
+                DrawHabScreenUI(gameTime);
+            }
+            else
+            {
+                // Draw Control Labels (Centered)
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS B TO BUILD", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 20), Color.White, 2);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS I FOR INVENTORY", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 60), Color.White, 2);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SCROLL / Z X TO ZOOM", new Vector2(GraphicsDevice.Viewport.Width / 2 - 140, 100), Color.Gray, 2);
+
+                // Transition Prompts (Screen Space Center)
+                int drawTileX = (int)Math.Floor(_player.Position.X / TileMap.TileSize);
+                int drawTileY = (int)Math.Floor(_player.Position.Y / TileMap.TileSize);
+                
+                bool nearPromptEntrance = false;
+                bool nearPromptExit = false;
+                
+                for (int dx = -2; dx <= 2; dx++)
                 {
-                    int tile = _tileMap.GetTile(drawTileX + dx, drawTileY + dy);
-                    if (tile == 3) nearPromptEntrance = true;
-                    if (tile == 6) nearPromptExit = true;
+                    for (int dy = -2; dy <= 2; dy++)
+                    {
+                        int tile = _tileMap.GetTile(drawTileX + dx, drawTileY + dy);
+                        if (tile == 3) nearPromptEntrance = true;
+                        if (tile == 6) nearPromptExit = true;
+                    }
                 }
-            }
 
-            if (nearPromptEntrance)
-            {
-                float promptPulse = 0.8f + (float)Math.Sin(gameTime.TotalGameTime.TotalSeconds * 5) * 0.2f;
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS E TO ENTER CAVE", 
-                    new Vector2(GraphicsDevice.Viewport.Width / 2 - 150, GraphicsDevice.Viewport.Height / 2 - 80), 
-                    Color.Yellow * promptPulse, 2);
-            }
-            else if (nearPromptExit)
-            {
-                float promptPulse = 0.8f + (float)Math.Sin(gameTime.TotalGameTime.TotalSeconds * 5) * 0.2f;
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS E TO CLIMB TO SURFACE", 
-                    new Vector2(GraphicsDevice.Viewport.Width / 2 - 190, GraphicsDevice.Viewport.Height / 2 - 80), 
-                    Color.Yellow * promptPulse, 2);
+                if (nearPromptEntrance)
+                {
+                    float promptPulse = 0.8f + (float)Math.Sin(gameTime.TotalGameTime.TotalSeconds * 5) * 0.2f;
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS E TO ENTER CAVE", 
+                        new Vector2(GraphicsDevice.Viewport.Width / 2 - 150, GraphicsDevice.Viewport.Height / 2 - 80), 
+                        Color.Yellow * promptPulse, 2);
+                }
+                else if (nearPromptExit)
+                {
+                    float promptPulse = 0.8f + (float)Math.Sin(gameTime.TotalGameTime.TotalSeconds * 5) * 0.2f;
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS E TO CLIMB TO SURFACE", 
+                        new Vector2(GraphicsDevice.Viewport.Width / 2 - 190, GraphicsDevice.Viewport.Height / 2 - 80), 
+                        Color.Yellow * promptPulse, 2);
+                }
+                else if (FindNearbyHab() != null && !_showInventory && !_showWorkbenchMenu && !_showGreenhouseMenu && !_showSpaceshipMenu && !_showColonyMenu && !_showDrillMenu && !_showBionicTechMenu && _buildModeState == BuildModeState.None)
+                {
+                    float promptPulse = 0.8f + (float)Math.Sin(gameTime.TotalGameTime.TotalSeconds * 5) * 0.2f;
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS E OR CLICK TO ENTER HAB",
+                        new Vector2(GraphicsDevice.Viewport.Width / 2 - 190, GraphicsDevice.Viewport.Height / 2 - 80),
+                        Color.Cyan * promptPulse, 2);
+                }
             }
 
             // --- Cavern Screen-Space Overlay ---
@@ -3082,7 +3280,7 @@ namespace AntigravityMoon
                     cropIndex++;
                 }
 
-                // Harvest Button
+                // Harvest Button & Refill O2 Button
                 int harvestYOffset = startYOffset + (_crops.Count * buttonSpacing) + 20;
                 Color harvestColor = (_interactedStructure != null && _interactedStructure.IsReadyToHarvest) ? Color.Green : Color.Gray;
                 Rectangle harvestBtnRect = new Rectangle(menuRect.X + 50, menuRect.Top + harvestYOffset, 300, 60);
@@ -3090,6 +3288,11 @@ namespace AntigravityMoon
                 
                 string harvestText = _interactedStructure != null && _interactedStructure.ReadyCount > 0 ? $"HARVEST ({_interactedStructure.ReadyCount})" : "HARVEST";
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, harvestText, new Vector2(harvestBtnRect.X + 10, harvestBtnRect.Y + 20), Color.Black, 2);
+
+                Rectangle refillO2BtnRect = new Rectangle(menuRect.X + 370, menuRect.Top + harvestYOffset, 190, 60);
+                _spriteBatch.Draw(_pixelTexture, refillO2BtnRect, Color.Cyan);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "REFILL O2", new Vector2(refillO2BtnRect.X + 26, refillO2BtnRect.Y + 12), Color.Black, 1.8f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "(PLANT AIR)", new Vector2(refillO2BtnRect.X + 34, refillO2BtnRect.Y + 36), Color.DarkSlateGray, 1.2f);
 
                 // Growth Timer and Planted Count
                 if (_interactedStructure != null)
@@ -3125,12 +3328,11 @@ namespace AntigravityMoon
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "DELETE", new Vector2(_editContextMenuPos.X + 5, _editContextMenuPos.Y + 25), Color.Red, 1);
             }
 
-                // Draw Spaceship Menu
-            // Draw Spaceship Menu
+            // Draw Spaceship Menu (Crashed ship — repair contributions only; sleep/O2 moved to HAB!)
             if (_showSpaceshipMenu)
             {
-                int menuWidth = 350;
-                int menuHeight = 400;
+                int menuWidth = 360;
+                int menuHeight = 360;
                 int menuX = (GraphicsDevice.Viewport.Width - menuWidth) / 2;
                 int menuY = (GraphicsDevice.Viewport.Height - menuHeight) / 2;
                 
@@ -3139,25 +3341,20 @@ namespace AntigravityMoon
                 _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX + 5, menuY + 5, menuWidth - 10, menuHeight - 10), Color.Black);
                 
                 // Title
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SPACESHIP", new Vector2(menuX + 110, menuY + 20), Color.White, 2);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SPACESHIP", new Vector2(menuX + 108, menuY + 18), Color.White, 2);
                 
                 // Exit Button
-                Rectangle exitBtn = new Rectangle(menuX + 300, menuY + 10, 40, 40);
+                Rectangle exitBtn = new Rectangle(menuX + menuWidth - 50, menuY + 10, 40, 40);
                 _spriteBatch.Draw(_pixelTexture, exitBtn, Color.Red);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "X", new Vector2(exitBtn.X + 12, exitBtn.Y + 10), Color.White, 2);
 
-                // Refill Button
-                bool canAffordRefill = _player.Inventory.CountItem("Rock") >= 2;
-                Color refillBtnColor = canAffordRefill ? Color.Green : Color.Gray;
-                Rectangle refillBtn = new Rectangle(menuX + 50, menuY + 60, 250, 40);
-                
-                _spriteBatch.Draw(_pixelTexture, refillBtn, refillBtnColor);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "REFILL OXYGEN (2 ROCK)", new Vector2(refillBtn.X + 15, refillBtn.Y + 12), Color.Black, 1.5f);
-                
-                // Sleep Button
-                Rectangle sleepBtn = new Rectangle(menuX + 50, menuY + 110, 250, 40);
-                _spriteBatch.Draw(_pixelTexture, sleepBtn, Color.CornflowerBlue);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "REST / END DAY", new Vector2(sleepBtn.X + 50, sleepBtn.Y + 12), Color.Black, 1.5f);
+                // Status Note
+                int shipStage = _interactedStructure != null ? _interactedStructure.RepairStage : 1;
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture,
+                    shipStage >= 4 ? "STATUS: SYSTEMS ONLINE" : "CRASHED - LIFE SUPPORT OFFLINE",
+                    new Vector2(menuX + 42, menuY + 58), shipStage >= 4 ? Color.LimeGreen : Color.OrangeRed, 1.3f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "HAB: BED & STORAGE | GREENHOUSE: O2",
+                    new Vector2(menuX + 26, menuY + 82), Color.CornflowerBlue, 1.15f);
                 
                 // Upgrade Section
                 if (_interactedStructure != null)
@@ -3167,8 +3364,8 @@ namespace AntigravityMoon
                     if (stage >= 4)
                     {
                         // Fully repaired!
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SHIP FULLY RESTORED!", new Vector2(menuX + 50, menuY + 180), Color.Cyan, 2);
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "READY FOR LAUNCH", new Vector2(menuX + 70, menuY + 210), Color.LimeGreen, 2);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "SHIP FULLY RESTORED!", new Vector2(menuX + 52, menuY + 165), Color.Cyan, 2);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "READY FOR LAUNCH", new Vector2(menuX + 72, menuY + 198), Color.LimeGreen, 2);
                     }
                     else
                     {
@@ -3189,15 +3386,15 @@ namespace AntigravityMoon
                             }
                         }
                         
-                        Rectangle upgradeBtn = new Rectangle(menuX + 50, menuY + 160, 250, 40);
+                        Rectangle upgradeBtn = new Rectangle(menuX + 55, menuY + 125, 250, 40);
                         _spriteBatch.Draw(_pixelTexture, upgradeBtn, hasAnythingToGive ? Color.Green : Color.Gray);
                         PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CONTRIBUTE", new Vector2(upgradeBtn.X + 70, upgradeBtn.Y + 12), Color.Black, 1.8f);
                         
                         // Stage name
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, stageName, new Vector2(menuX + 80, menuY + 210), Color.White, 1);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, stageName, new Vector2(menuX + 95, menuY + 176), Color.Yellow, 1.2f);
                         
                         // Draw costs with contributed/needed and progress bars
-                        int costY = menuY + 235;
+                        int costY = menuY + 205;
                         if (costs != null)
                         {
                             foreach (var cost in costs)
@@ -3206,22 +3403,22 @@ namespace AntigravityMoon
                                 bool fulfilled = contributed >= cost.Value;
                                 Color costColor = fulfilled ? Color.LimeGreen : Color.Orange;
                                 string costStr = $"{cost.Key.ToUpper()}: {contributed}/{cost.Value}";
-                                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, costStr, new Vector2(menuX + 60, costY - 10), costColor, 2);
+                                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, costStr, new Vector2(menuX + 60, costY - 10), costColor, 1.8f);
                                 
                                 // Progress bar
-                                int barWidth = 220;
+                                int barWidth = 230;
                                 int barHeight = 6;
                                 float progress = Math.Min(1f, (float)contributed / cost.Value);
-                                _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX + 60, costY + 20, barWidth, barHeight), Color.DarkGray);
-                                _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX + 60, costY + 20, (int)(barWidth * progress), barHeight), fulfilled ? Color.LimeGreen : Color.Orange);
+                                _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX + 60, costY + 16, barWidth, barHeight), Color.DarkGray);
+                                _spriteBatch.Draw(_pixelTexture, new Rectangle(menuX + 60, costY + 16, (int)(barWidth * progress), barHeight), fulfilled ? Color.LimeGreen : Color.Orange);
                                 
-                                costY += 35;
+                                costY += 34;
                             }
                         }
                         
                         // Stage indicator
                         string progressStr = $"STAGE {stage}/4";
-                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, progressStr, new Vector2(menuX + 120, menuY + menuHeight - 30), Color.Yellow, 2);
+                        PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, progressStr, new Vector2(menuX + 125, menuY + menuHeight - 30), Color.Yellow, 1.8f);
                     }
                 }
             }
@@ -3319,7 +3516,7 @@ namespace AntigravityMoon
                 // Title
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "CONTRIBUTE MATERIALS", new Vector2(popX + 40, popY + 15), Color.Cyan, 2);
                 
-                var upgradeCosts = GetSpaceshipUpgradeCosts(_interactedStructure.RepairStage);
+                var upgradeCosts = GetUpgradeCostsForStructure(_interactedStructure);
                 
                 for (int i = 0; i < _contributeMaterialKeys.Count; i++)
                 {
@@ -3520,7 +3717,7 @@ namespace AntigravityMoon
                 int hudX = GraphicsDevice.Viewport.Width - hudW - 20;
                 int hudY = 20;
 
-                if (_showMinimap)
+                if (_showMinimap && !_inHab)
                 {
                     int mScale = _minimapSize == 1 ? MinimapScaleSmall : MinimapScaleLarge;
                     int mMapRange = 30;
@@ -3538,6 +3735,20 @@ namespace AntigravityMoon
                 string objText = "";
                 switch (_currentStoryState)
                 {
+                    case StoryState.WaitingForHabCleanup:
+                        if (_habDebris.Count > 0)
+                        {
+                            objText = _inHab
+                                ? $"Click debris piles to clean the HAB ({_habDebris.Count} left)."
+                                : $"Head SE to the HAB (press E) & clean debris ({_habDebris.Count} left).";
+                        }
+                        else
+                        {
+                            objText = _inHab
+                                ? "Use the HAB Terminal to repair the hull (6 Rock, 3 Crystal)."
+                                : "Enter the HAB & repair its hull at the Terminal (6 R, 3 C).";
+                        }
+                        break;
                     case StoryState.WaitingForWorkbench:
                         objText = "Gather 3 Rocks and build a Workbench (Press B).";
                         break;
@@ -3606,9 +3817,9 @@ namespace AntigravityMoon
             _spriteBatch.End();
             }
 
-            // Draw Minimap (UI Layer)
+            // Draw Minimap (UI Layer - hidden while inside HAB)
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-            if (_showMinimap)
+            if (_showMinimap && !_inHab && _currentGameState == GameState.Playing)
             {
                 int scale = _minimapSize == 1 ? MinimapScaleSmall : MinimapScaleLarge;
                 int mapRange = 30; // Show 60x60 tiles (30 in each direction)
@@ -3698,6 +3909,7 @@ namespace AntigravityMoon
                             Color structColor = Color.Yellow; // Default
 
                             if (s.Type == "Spaceship") structColor = Color.Cyan;
+                            else if (s.Type == "HAB" || s.Type == "HAB Dome") structColor = Color.DeepSkyBlue;
                             else if (s.Type == "Greenhouse") structColor = Color.LimeGreen;
                             else if (s.Type == "Workbench") structColor = Color.Orange;
 
@@ -4371,6 +4583,56 @@ namespace AntigravityMoon
                     WireType = w.WireType
                 });
             }
+
+            // HAB Interior & Storage State
+            data.InHab = _inHab;
+            data.HabReturnX = _habReturnPosition.X;
+            data.HabReturnY = _habReturnPosition.Y;
+            data.HabLevel = _habLevel;
+            data.HabCleaned = _habCleaned;
+            data.HabDebrisInitialized = _habDebrisInitialized;
+
+            foreach (var d in _habDebris)
+            {
+                data.HabDebris.Add(new SaveData.HabDebrisData
+                {
+                    Kind = d.Kind,
+                    RewardItem = d.RewardItem,
+                    TileX = d.TileX,
+                    TileY = d.TileY
+                });
+            }
+
+            for (int hy = 0; hy < _habStorage.Rows; hy++)
+            {
+                for (int hx = 0; hx < _habStorage.Cols; hx++)
+                {
+                    string item = _habStorage.GetItem(hx, hy);
+                    if (item != null)
+                    {
+                        data.HabStorage.Add(new SaveData.InventoryItemData
+                        {
+                            Name = item,
+                            Count = _habStorage.GetItemCount(hx, hy),
+                            X = hx,
+                            Y = hy
+                        });
+                    }
+                }
+            }
+
+            foreach (var f in _habFurniture)
+            {
+                data.HabFurniture.Add(new SaveData.HabFurnitureData
+                {
+                    Type = f.Type,
+                    TileX = f.TileX,
+                    TileY = f.TileY,
+                    WidthTiles = f.WidthTiles,
+                    HeightTiles = f.HeightTiles,
+                    IsSolid = f.IsSolid
+                });
+            }
             
             try
             {
@@ -4527,28 +4789,94 @@ namespace AntigravityMoon
                     }
                 }
 
-                // Backwards compatibility: ensure Colony Depot exists
-                bool depotExists = false;
+                // Migrate legacy Colony Depot saves -> consolidated Starter HAB at (1200, 600)
+                List<Entity> legacyDepots = new List<Entity>();
+                Structure existingHab = null;
                 foreach (var entity in _entityManager.GetEntities())
                 {
-                    if (entity is Structure s && s.Type == "Colony Depot")
+                    if (entity is Structure s)
                     {
-                        depotExists = true;
-                        break;
+                        if (s.Type == "Colony Depot") legacyDepots.Add(s);
+                        else if (s.Type == "HAB" || s.Type == "HAB Dome") existingHab = s;
                     }
                 }
-                if (!depotExists)
+                foreach (var depot in legacyDepots)
                 {
-                    Structure colonyDepot = new Structure(new Vector2(1200, 600), "Colony Depot", 160, 160);
-                    colonyDepot.RepairStage = 0;
-                    _entityManager.AddEntity(colonyDepot);
+                    RemoveWiresForStructure(((Structure)depot).Id);
+                    _entityManager.RemoveEntity(depot);
+                }
+                if (existingHab == null)
+                {
+                    Structure starterHab = new Structure(new Vector2(1200, 600), "HAB", 100, 100);
+                    starterHab.RepairStage = 0;
+                    _entityManager.AddEntity(starterHab);
+                }
+                else if (legacyDepots.Count > 0 && Math.Abs(existingHab.Position.X - 238) < 40 && Math.Abs(existingHab.Position.Y - 240) < 40)
+                {
+                    // Relocate temporary crash-side HAB to the consolidated (1200, 600) colony site
+                    existingHab.Position = new Vector2(1200, 600);
+                }
+
+                // Restore HAB Interior & Storage State
+                _habLevel = data.HabLevel > 0 ? Math.Clamp(data.HabLevel, 1, 3) : 1;
+                _habCleaned = data.HabCleaned;
+                _habDebrisInitialized = data.HabDebrisInitialized;
+                _habDebris.Clear();
+                if (data.HabDebris != null && data.HabDebris.Count > 0)
+                {
+                    foreach (var d in data.HabDebris)
+                    {
+                        _habDebris.Add(new HabDebrisItem
+                        {
+                            Kind = d.Kind,
+                            RewardItem = d.RewardItem,
+                            TileX = d.TileX,
+                            TileY = d.TileY
+                        });
+                    }
+                }
+                _habFurniture.Clear();
+                if (data.HabFurniture != null && data.HabFurniture.Count > 0)
+                {
+                    foreach (var f in data.HabFurniture)
+                    {
+                        _habFurniture.Add(new HabFurnitureItem
+                        {
+                            Type = f.Type,
+                            TileX = f.TileX,
+                            TileY = f.TileY,
+                            WidthTiles = f.WidthTiles,
+                            HeightTiles = f.HeightTiles,
+                            IsSolid = f.IsSolid
+                        });
+                    }
+                }
+                _habStorage = new Inventory();
+                EnsureHabInitialized();
+                if (data.HabStorage != null)
+                {
+                    foreach (var item in data.HabStorage)
+                    {
+                        if (item.X >= 0 && item.X < _habStorage.Cols && item.Y >= 0 && item.Y < _habStorage.Rows)
+                            _habStorage.SetItem(item.X, item.Y, item.Name, item.Count);
+                        else
+                            _habStorage.AddItem(item.Name, item.Count);
+                    }
+                }
+                _inHab = data.InHab;
+                _player.IsInPressurizedHab = _inHab;
+                _habReturnPosition = new Vector2(data.HabReturnX, data.HabReturnY);
+                _enteredHabStructure = GetPrimaryHabStructure();
+                if (_inHab)
+                {
+                    _camera.Position = new Vector2(HabRoomWidth / 2f, HabRoomHeight / 2f);
                 }
                 
-                // Unstuck Logic: Check if player is inside the Spaceship
+                // Unstuck Logic: Check if player is inside the Spaceship (only when outside HAB)
                 Rectangle shipRect = new Rectangle(400, 200, 384, 168);
                 Rectangle playerRect = new Rectangle((int)_player.Position.X, (int)_player.Position.Y, 32, 64); // Approx player size
                 
-                if (shipRect.Intersects(playerRect))
+                if (!_inHab && shipRect.Intersects(playerRect))
                 {
                     // Move player down to safe spot below the ship
                     _player.Position = new Vector2(400 + 192, 200 + 180);

@@ -39,9 +39,26 @@ namespace AntigravityMoon
         public float Oxygen { get; set; } = 100f;
         public DeathCause LastDeathCause { get; private set; } = DeathCause.None;
         public bool IsDead { get; private set; } = false;
+        public bool IsInPressurizedHab { get; set; } = false;
         private float _hungerDecayRate = 3.0f; // Per second
         private float _oxygenDecayRate = 0.5f; // Per second (200s supply)
         private Vector2 _spawnPoint;
+
+        // Astronaut Animation State
+        private float _animTime = 0f;
+        private float _walkPhase = 0f;
+        private bool _isMoving = false;
+        private bool _facingLeft = false;
+        private float _dustTimer = 0f;
+
+        private struct DustPuff
+        {
+            public Vector2 Position;
+            public Vector2 Velocity;
+            public float Life;
+            public float MaxLife;
+        }
+        private readonly List<DustPuff> _dustPuffs = new List<DustPuff>();
 
         public int SuitLevel { get; set; } = 1;
         public string EquippedSuit { get; set; } = "Standard EVA Suit";
@@ -208,6 +225,7 @@ namespace AntigravityMoon
             }
 
             // Process movement & collision
+            Vector2 prevPosBeforeMove = Position;
             if (_velocity != Vector2.Zero)
             {
                 Vector2 nextPos = Position + _velocity * dt;
@@ -260,6 +278,9 @@ namespace AntigravityMoon
                     _velocity = Vector2.Zero; // Stop sliding on solid walls
                 }
             }
+
+            // Update Astronaut Walk & Dust Animation
+            UpdateAnimation(dt, Position - prevPosBeforeMove, spawnDust: true);
 
             // Hard clamp player boundaries (Surface vs Cave room)
             bool isUnderground = Position.Y < -500_000;
@@ -321,18 +342,132 @@ namespace AntigravityMoon
             _prevMouseState = mstate;
             _prevKeyboardState = kstate;
 
-            // Oxygen Decay (Ice caves double oxygen decay rate)
-            float currentOxygenDecayRate = _oxygenDecayRate * (1.0f - (GetTotalOxygenBuff() / 100f));
-            if (inIceCaves)
+            // Oxygen Decay (Paused inside pressurized HAB; Ice caves double oxygen decay rate)
+            if (!IsInPressurizedHab)
             {
-                currentOxygenDecayRate *= 2f;
+                float currentOxygenDecayRate = _oxygenDecayRate * (1.0f - (GetTotalOxygenBuff() / 100f));
+                if (inIceCaves)
+                {
+                    currentOxygenDecayRate *= 2f;
+                }
+                Oxygen -= currentOxygenDecayRate * dt;
+                if (Oxygen <= 0)
+                {
+                    Oxygen = 0;
+                    LastDeathCause = DeathCause.Oxygen;
+                    Die();
+                }
             }
-            Oxygen -= currentOxygenDecayRate * dt;
-            if (Oxygen <= 0)
+        }
+
+        public void UpdateInsideHab(GameTime gameTime, Rectangle roomBounds, List<Rectangle> solidObstacles, bool allowMovement)
+        {
+            float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            var kstate = Keyboard.GetState();
+
+            // Still tick active food buffs while inside
+            for (int i = _activeBuffs.Count - 1; i >= 0; i--)
             {
-                Oxygen = 0;
-                LastDeathCause = DeathCause.Oxygen;
-                Die();
+                _activeBuffs[i].TimeRemaining -= dt;
+                if (_activeBuffs[i].TimeRemaining <= 0)
+                    _activeBuffs.RemoveAt(i);
+            }
+
+            Vector2 prevPos = Position;
+            Vector2 movement = Vector2.Zero;
+            if (allowMovement)
+            {
+                if (kstate.IsKeyDown(Keys.W)) movement.Y -= 1;
+                if (kstate.IsKeyDown(Keys.S)) movement.Y += 1;
+                if (kstate.IsKeyDown(Keys.A)) movement.X -= 1;
+                if (kstate.IsKeyDown(Keys.D)) movement.X += 1;
+            }
+
+            if (movement != Vector2.Zero)
+            {
+                movement.Normalize();
+                Vector2 delta = movement * (_speed * 0.85f) * dt;
+
+                // Try X then Y for smooth wall/furniture sliding
+                Vector2 tryX = new Vector2(Position.X + delta.X, Position.Y);
+                Rectangle rectX = new Rectangle((int)tryX.X + 4, (int)tryX.Y + 10, 32, 28);
+                bool hitX = rectX.Left < roomBounds.Left || rectX.Right > roomBounds.Right;
+                if (!hitX && solidObstacles != null)
+                {
+                    foreach (var obs in solidObstacles)
+                    {
+                        if (rectX.Intersects(obs)) { hitX = true; break; }
+                    }
+                }
+                if (!hitX) Position = tryX;
+
+                Vector2 tryY = new Vector2(Position.X, Position.Y + delta.Y);
+                Rectangle rectY = new Rectangle((int)tryY.X + 4, (int)tryY.Y + 10, 32, 28);
+                bool hitY = rectY.Top < roomBounds.Top || rectY.Bottom > roomBounds.Bottom;
+                if (!hitY && solidObstacles != null)
+                {
+                    foreach (var obs in solidObstacles)
+                    {
+                        if (rectY.Intersects(obs)) { hitY = true; break; }
+                    }
+                }
+                if (!hitY) Position = tryY;
+            }
+
+            Position = new Vector2(
+                MathHelper.Clamp(Position.X, roomBounds.Left, roomBounds.Right - 40),
+                MathHelper.Clamp(Position.Y, roomBounds.Top, roomBounds.Bottom - 40)
+            );
+
+            UpdateAnimation(dt, Position - prevPos, spawnDust: false);
+            _prevKeyboardState = kstate;
+        }
+
+        private void UpdateAnimation(float dt, Vector2 movedDelta, bool spawnDust)
+        {
+            _animTime += dt;
+            bool movingNow = movedDelta.LengthSquared() > 0.01f;
+            _isMoving = movingNow;
+
+            if (movedDelta.X < -0.05f) _facingLeft = true;
+            else if (movedDelta.X > 0.05f) _facingLeft = false;
+
+            if (movingNow)
+            {
+                _walkPhase += dt * 10.5f;
+                if (spawnDust)
+                {
+                    _dustTimer -= dt;
+                    if (_dustTimer <= 0f)
+                    {
+                        _dustTimer = 0.14f;
+                        Vector2 backDir = movedDelta;
+                        if (backDir.LengthSquared() > 0.001f) backDir.Normalize();
+                        _dustPuffs.Add(new DustPuff
+                        {
+                            Position = new Vector2(Position.X + 20f - backDir.X * 8f, Position.Y + 37f),
+                            Velocity = -backDir * 18f + new Vector2(0, -10f),
+                            Life = 0.35f,
+                            MaxLife = 0.35f
+                        });
+                    }
+                }
+            }
+            else
+            {
+                // Smoothly settle walk phase back toward neutral
+                _walkPhase = 0f;
+            }
+
+            for (int i = _dustPuffs.Count - 1; i >= 0; i--)
+            {
+                var p = _dustPuffs[i];
+                p.Position += p.Velocity * dt;
+                p.Life -= dt;
+                if (p.Life <= 0f)
+                    _dustPuffs.RemoveAt(i);
+                else
+                    _dustPuffs[i] = p;
             }
         }
 
@@ -368,6 +503,7 @@ namespace AntigravityMoon
                     {
                         var newStructure = new Structure(pos, _structureToPlace, placeW, placeH);
                         newStructure.Rotation = _currentPlacementRotation;
+                        if (_structureToPlace == "HAB") newStructure.RepairStage = 1; // Newly built HABs start repaired
                         entityManager.AddEntity(newStructure);
                         IsPlacing = false; // Finish placing
                     }
@@ -432,10 +568,78 @@ namespace AntigravityMoon
             }
         }
 
-        public void Draw(SpriteBatch spriteBatch, Texture2D playerTexture, Dictionary<string, Texture2D> textures)
+        public void Draw(SpriteBatch spriteBatch, Texture2D playerTexture, Dictionary<string, Texture2D> textures, Texture2D shadowTexture = null, bool insideHab = false)
         {
-            // Draw player at 40x40 size (+25% from 32)
-            spriteBatch.Draw(playerTexture, new Rectangle((int)Position.X, (int)Position.Y, 40, 40), Color.White);
+            // Draw footstep lunar dust puffs (exterior only)
+            if (!insideHab && textures != null && textures.ContainsKey("Pixel"))
+            {
+                Texture2D px = textures["Pixel"];
+                foreach (var puff in _dustPuffs)
+                {
+                    float alpha = Math.Clamp(puff.Life / puff.MaxLife, 0f, 1f);
+                    int sz = (int)(2 + (1f - alpha) * 4);
+                    spriteBatch.Draw(px, new Rectangle((int)puff.Position.X - sz / 2, (int)puff.Position.Y - sz / 2, sz, sz), Color.LightGray * (alpha * 0.65f));
+                }
+            }
+
+            // Compute low-gravity lunar walk animation (hop, waddle tilt, squash & stretch, alternating boot frames)
+            float bobY = 0f;
+            float tilt = 0f;
+            float scaleX = 1f;
+            float scaleY = 1f;
+            Texture2D drawTex = playerTexture;
+
+            if (_isMoving)
+            {
+                float hop = (float)Math.Abs(Math.Sin(_walkPhase));
+                bobY = -hop * (insideHab ? 3.5f : 5.5f);
+                tilt = (float)Math.Sin(_walkPhase) * (insideHab ? 0.08f : 0.11f);
+                // Squash slightly at step contact, stretch slightly at hop apex
+                scaleX = 1f + (0.5f - hop) * 0.10f;
+                scaleY = 1f + (hop - 0.5f) * 0.10f;
+
+                if (textures != null)
+                {
+                    bool stepA = Math.Sin(_walkPhase) >= 0;
+                    string stepKey = stepA ? "astronaut_step1" : "astronaut_step2";
+                    if (textures.ContainsKey(stepKey))
+                        drawTex = textures[stepKey];
+                }
+            }
+            else
+            {
+                // Subtle idle breathing
+                float breath = (float)Math.Sin(_animTime * 2.6f);
+                scaleX = 1f - breath * 0.02f;
+                scaleY = 1f + breath * 0.025f;
+            }
+
+            // Soft ground shadow under boots (shrinks slightly during hop)
+            float shadowScale = 1f - (-bobY / 28f);
+            int shadowW = (int)(30 * shadowScale);
+            int shadowH = (int)(11 * shadowScale);
+            Rectangle shadowRect = new Rectangle((int)(Position.X + 20 - shadowW / 2f), (int)(Position.Y + 33), shadowW, shadowH);
+            if (shadowTexture != null)
+                spriteBatch.Draw(shadowTexture, shadowRect, Color.Black * 0.42f);
+            else if (textures != null && textures.ContainsKey("Pixel"))
+                spriteBatch.Draw(textures["Pixel"], shadowRect, Color.Black * 0.28f);
+
+            // Draw animated player centered at 40x40 footprint
+            int drawW = (int)Math.Round(40f * scaleX);
+            int drawH = (int)Math.Round(40f * scaleY);
+            Vector2 drawCenter = new Vector2(Position.X + 20f, Position.Y + 40f - drawH / 2f + bobY);
+            SpriteEffects flip = _facingLeft ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+
+            spriteBatch.Draw(
+                drawTex,
+                new Rectangle((int)drawCenter.X, (int)drawCenter.Y, drawW, drawH),
+                null,
+                Color.White,
+                tilt,
+                new Vector2(drawTex.Width / 2f, drawTex.Height / 2f),
+                flip,
+                0f
+            );
             
             // Draw Build Ghost (Placing OR Moving)
             if (IsPlacing || _movingStructure != null)

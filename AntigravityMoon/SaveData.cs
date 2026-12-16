@@ -26,6 +26,35 @@ namespace AntigravityMoon
         public List<WireConnectionData> Wires { get; set; } = new List<WireConnectionData>();
         public List<ExploredChunkData> Explored { get; set; } = new List<ExploredChunkData>();
 
+        // HAB Interior & Storage State
+        public bool InHab { get; set; }
+        public float HabReturnX { get; set; }
+        public float HabReturnY { get; set; }
+        public int HabLevel { get; set; } = 1;
+        public bool HabCleaned { get; set; }
+        public bool HabDebrisInitialized { get; set; }
+        public List<HabDebrisData> HabDebris { get; set; } = new List<HabDebrisData>();
+        public List<InventoryItemData> HabStorage { get; set; } = new List<InventoryItemData>();
+        public List<HabFurnitureData> HabFurniture { get; set; } = new List<HabFurnitureData>();
+
+        public struct HabDebrisData
+        {
+            public string Kind { get; set; }
+            public string RewardItem { get; set; }
+            public int TileX { get; set; }
+            public int TileY { get; set; }
+        }
+
+        public struct HabFurnitureData
+        {
+            public string Type { get; set; }
+            public int TileX { get; set; }
+            public int TileY { get; set; }
+            public int WidthTiles { get; set; }
+            public int HeightTiles { get; set; }
+            public bool IsSolid { get; set; }
+        }
+
         public struct ExploredChunkData
         {
             public int X { get; set; }

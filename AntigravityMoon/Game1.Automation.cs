@@ -181,7 +181,7 @@ namespace AntigravityMoon
         private bool IsValidWireSource(Structure s)
         {
             if (s == null) return false;
-            return s.Type == "Reactor" || s.Type == "Drill";
+            return s.Type == "Reactor" || s.Type == "Drill" || s.Type == "Greenhouse" || s.Type == "HAB" || s.Type == "HAB Dome";
         }
 
         private bool IsValidWireTarget(Structure source, Structure target, out string wireType)
@@ -195,6 +195,19 @@ namespace AntigravityMoon
                 return true;
             }
 
+            if (source.Type == "Greenhouse" && (target.Type == "HAB" || target.Type == "HAB Dome"))
+            {
+                wireType = "Oxygen";
+                return true;
+            }
+
+            if ((source.Type == "HAB" || source.Type == "HAB Dome") && target.Type == "Greenhouse")
+            {
+                // Allow clicking HAB -> Greenhouse too (normalizes to Greenhouse -> HAB oxygen pipe)
+                wireType = "Oxygen";
+                return true;
+            }
+
             if (source.Type == "Drill")
             {
                 if (target.Type == "Reactor")
@@ -203,11 +216,29 @@ namespace AntigravityMoon
                     wireType = "Power";
                     return true;
                 }
-                if (target.Type == "Spaceship" || target.Type == "Colony Depot" ||
+                if (target.Type == "Spaceship" ||
+                    target.Type == "HAB" || target.Type == "HAB Dome" ||
                     target.Type == "Greenhouse" || target.Type == "Workbench" ||
                     target.Type == "Bionic Tech")
                 {
                     wireType = "Material";
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsHabConnectedToGreenhouse()
+        {
+            foreach (var wire in _wires)
+            {
+                if (wire.WireType != "Oxygen") continue;
+                var src = FindStructureById(wire.SourceId);
+                var dst = FindStructureById(wire.TargetId);
+                if (src != null && dst != null &&
+                    ((src.Type == "Greenhouse" && (dst.Type == "HAB" || dst.Type == "HAB Dome")) ||
+                     (dst.Type == "Greenhouse" && (src.Type == "HAB" || src.Type == "HAB Dome"))))
+                {
                     return true;
                 }
             }
@@ -223,6 +254,12 @@ namespace AntigravityMoon
 
             // Normalize Power wires so Source is always Reactor and Target is always Drill
             if (wireType == "Power" && a.Type == "Drill" && b.Type == "Reactor")
+            {
+                srcId = b.Id;
+                dstId = a.Id;
+            }
+            // Normalize Oxygen pipes so Source is always Greenhouse and Target is always HAB
+            else if (wireType == "Oxygen" && b.Type == "Greenhouse")
             {
                 srcId = b.Id;
                 dstId = a.Id;
@@ -247,6 +284,8 @@ namespace AntigravityMoon
 
             if (wireType == "Power")
                 ShowToast("REACTOR POWER WIRE CONNECTED TO DRILL!", Color.Cyan);
+            else if (wireType == "Oxygen")
+                ShowToast("OXYGEN PIPE CONNECTED: GREENHOUSE -> HAB!", Color.LimeGreen, 3.5f);
             else
                 ShowToast($"MATERIAL WIRE: DRILL -> {b.Type.ToUpper()}", Color.Gold);
 
@@ -441,6 +480,22 @@ namespace AntigravityMoon
                     }
                 }
             }
+            else if ((target.Type == "HAB" || target.Type == "HAB Dome") && target.RepairStage < 3)
+            {
+                var costs = GetHabUpgradeCosts(target.RepairStage);
+                if (costs == null) return null;
+                foreach (var kvp in costs)
+                {
+                    int needed = kvp.Value - target.GetContributed(kvp.Key);
+                    if (needed > 0 && drill.GetDrillStoredAmount(kvp.Key) > 0)
+                    {
+                        drill.TakeFromDrillStorage(kvp.Key, 1);
+                        target.ContributeMaterial(kvp.Key, 1);
+                        CheckStructureAutoUpgrade(target, costs);
+                        return kvp.Key;
+                    }
+                }
+            }
             else if (target.Type == "Greenhouse")
             {
                 // Auto-plant Corn (1 Crystal) or Potato (2 Rock) when Greenhouse queue is idle and not overflowing
@@ -479,6 +534,10 @@ namespace AntigravityMoon
             if (target.Type == "Spaceship")
             {
                 ShowToast($"DRILL COMPLETED SPACESHIP STAGE {target.RepairStage}/4!", Color.Cyan, 4.5f);
+            }
+            else if (target.Type == "HAB" || target.Type == "HAB Dome")
+            {
+                OnHabUpgraded(target);
             }
             else if (target.Type == "Colony Depot")
             {
@@ -541,20 +600,23 @@ namespace AntigravityMoon
                 Vector2 p2 = dst.GetCenter();
 
                 bool isPower = wire.WireType == "Power";
-                Color baseColor = isPower ? new Color(30, 190, 255) : new Color(255, 175, 45);
+                bool isOxygen = wire.WireType == "Oxygen";
+                Color baseColor = isPower ? new Color(30, 190, 255)
+                                : isOxygen ? new Color(75, 245, 175)
+                                : new Color(255, 175, 45);
                 Color outerGlow = baseColor * (_buildModeState == BuildModeState.Wiring ? 0.55f : 0.30f);
 
                 // Outer glow & core line
                 DrawLine(_spriteBatch, _pixelTexture, p1, p2, outerGlow, 6);
                 DrawLine(_spriteBatch, _pixelTexture, p1, p2, baseColor * 0.9f, 2);
 
-                // Animated energy pulse moving from source -> target
-                float pulsePos = (float)((t * (isPower ? 0.85 : 0.45)) % 1.0);
+                // Animated energy / oxygen pulse moving from source -> target
+                float pulsePos = (float)((t * (isPower ? 0.85 : (isOxygen ? 0.65 : 0.45))) % 1.0);
                 Vector2 pulsePt = Vector2.Lerp(p1, p2, pulsePos);
-                _spriteBatch.Draw(_pixelTexture, new Rectangle((int)pulsePt.X - 3, (int)pulsePt.Y - 3, 6, 6), Color.White);
+                _spriteBatch.Draw(_pixelTexture, new Rectangle((int)pulsePt.X - 3, (int)pulsePt.Y - 3, 6, 6), isOxygen ? Color.LightCyan : Color.White);
 
                 // Material transfer packet dot (brighter larger packet when transferring an item)
-                if (!isPower && wire.PacketProgress >= 0f)
+                if (!isPower && !isOxygen && wire.PacketProgress >= 0f)
                 {
                     Vector2 pktPt = Vector2.Lerp(p1, p2, wire.PacketProgress);
                     Color pktColor = wire.PacketMaterial == "Crystal" ? Color.Cyan
@@ -584,7 +646,9 @@ namespace AntigravityMoon
                         if (IsValidWireSource(s))
                         {
                             highlight = true;
-                            hColor = s.Type == "Reactor" ? Color.Cyan : Color.Gold;
+                            hColor = s.Type == "Reactor" ? Color.Cyan
+                                   : (s.Type == "Greenhouse" || s.Type == "HAB" || s.Type == "HAB Dome") ? Color.LimeGreen
+                                   : Color.Gold;
                         }
                     }
                     else
@@ -597,7 +661,9 @@ namespace AntigravityMoon
                         else if (IsValidWireTarget(_wireSourceStructure, s, out string wType))
                         {
                             highlight = true;
-                            hColor = wType == "Power" ? Color.Cyan : Color.Gold;
+                            hColor = wType == "Power" ? Color.Cyan
+                                   : wType == "Oxygen" ? Color.LimeGreen
+                                   : Color.Gold;
                         }
                     }
 
@@ -616,7 +682,9 @@ namespace AntigravityMoon
                     Vector2 end = (_hoveredWireStructure != null && IsValidWireTarget(_wireSourceStructure, _hoveredWireStructure, out _))
                         ? _hoveredWireStructure.GetCenter()
                         : mouseWorldPos;
-                    Color previewCol = _wireSourceStructure.Type == "Reactor" ? Color.Cyan : Color.Gold;
+                    Color previewCol = _wireSourceStructure.Type == "Reactor" ? Color.Cyan
+                                     : (_wireSourceStructure.Type == "Greenhouse" || _wireSourceStructure.Type == "HAB" || _wireSourceStructure.Type == "HAB Dome") ? Color.LimeGreen
+                                     : Color.Gold;
                     DrawLine(_spriteBatch, _pixelTexture, start, end, previewCol * 0.85f, 3);
                     _spriteBatch.Draw(_pixelTexture, new Rectangle((int)end.X - 4, (int)end.Y - 4, 8, 8), Color.White);
                 }
@@ -870,7 +938,7 @@ namespace AntigravityMoon
                         }
                         else if (_hoveredWireStructure != null)
                         {
-                            ShowToast("CLICK A REACTOR OR DRILL FIRST TO START A WIRE", Color.Orange, 2.5f);
+                            ShowToast("CLICK A REACTOR, DRILL, OR GREENHOUSE TO START A WIRE", Color.Orange, 2.5f);
                         }
                     }
                     else
@@ -1027,19 +1095,22 @@ namespace AntigravityMoon
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "1. POWER WIRES (CYAN):", new Vector2(panel.X + 14, infoY + 32), Color.Cyan, 1.3f);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "Click REACTOR -> click DRILL\nto run Drill automatically.", new Vector2(panel.X + 14, infoY + 52), Color.LightGray, 1.15f);
 
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "2. MATERIAL WIRES (GOLD):", new Vector2(panel.X + 14, infoY + 102), Color.Gold, 1.3f);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "Click DRILL -> click:\n- SPACESHIP (auto-repair)\n- COLONY DEPOT (auto-build)\n- GREENHOUSE (auto-plant)\n- WORKBENCH / BIONIC BENCH\n  (craft from Drill storage!)", new Vector2(panel.X + 14, infoY + 122), Color.LightGray, 1.15f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "2. MATERIAL WIRES (GOLD):", new Vector2(panel.X + 14, infoY + 96), Color.Gold, 1.3f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "Click DRILL -> SPACESHIP,\nHAB, GREENHOUSE,\nWORKBENCH, or BIONIC BENCH.", new Vector2(panel.X + 14, infoY + 116), Color.LightGray, 1.15f);
+
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "3. OXYGEN PIPES (GREEN):", new Vector2(panel.X + 14, infoY + 178), Color.LimeGreen, 1.3f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "Click GREENHOUSE -> click HAB\nto recharge O2 inside HAB!", new Vector2(panel.X + 14, infoY + 198), Color.LightGray, 1.15f);
 
                 string status = _wireSourceStructure == null
-                    ? "STEP 1: CLICK SOURCE\n(REACTOR OR DRILL)"
+                    ? "STEP 1: CLICK SOURCE\n(REACTOR, DRILL, GREENHOUSE)"
                     : $"SOURCE: {_wireSourceStructure.Type.ToUpper()}\nSTEP 2: CLICK TARGET\n(RIGHT-CLICK TO CANCEL)";
-                Rectangle statusBox = new Rectangle(panel.X + 12, infoY + 245, panel.Width - 24, 68);
+                Rectangle statusBox = new Rectangle(panel.X + 12, infoY + 250, panel.Width - 24, 68);
                 _spriteBatch.Draw(_pixelTexture, statusBox, new Color(24, 28, 42));
                 DrawBorder(statusBox, _wireSourceStructure == null ? Color.Cyan : Color.Gold, 1);
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, status, new Vector2(statusBox.X + 10, statusBox.Y + 10), Color.White, 1.25f);
 
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"ACTIVE WIRES: {_wires.Count}", new Vector2(panel.X + 14, infoY + 328), Color.Cyan, 1.3f);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "TIP: Re-wiring an existing pair\ndisconnects that wire.", new Vector2(panel.X + 14, infoY + 354), Color.Gray, 1.1f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"ACTIVE WIRES: {_wires.Count}", new Vector2(panel.X + 14, infoY + 332), Color.Cyan, 1.3f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "TIP: Re-wiring an existing pair\ndisconnects that wire.", new Vector2(panel.X + 14, infoY + 358), Color.Gray, 1.1f);
             }
             else if (_buildModeState == BuildModeState.Editing)
             {

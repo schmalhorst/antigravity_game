@@ -75,6 +75,55 @@ namespace AntigravityMoon
             return false;
         }
 
+        public void ConfigureCustom(int cols, int rows, int maxStack = 99)
+        {
+            MaxStack = maxStack;
+            if (cols != Cols || rows != Rows)
+            {
+                Resize(cols, rows);
+            }
+        }
+
+        public void ClearSlot(int x, int y)
+        {
+            if (x >= 0 && x < Cols && y >= 0 && y < Rows)
+            {
+                _items[x, y].ItemName = null;
+                _items[x, y].Count = 0;
+            }
+        }
+
+        public int AddItemReturningAdded(string itemName, int count)
+        {
+            int remaining = count;
+            for (int y = 0; y < Rows && remaining > 0; y++)
+            {
+                for (int x = 0; x < Cols && remaining > 0; x++)
+                {
+                    if (_items[x, y].ItemName == itemName && _items[x, y].Count < MaxStack)
+                    {
+                        int add = Math.Min(remaining, MaxStack - _items[x, y].Count);
+                        _items[x, y].Count += add;
+                        remaining -= add;
+                    }
+                }
+            }
+            for (int y = 0; y < Rows && remaining > 0; y++)
+            {
+                for (int x = 0; x < Cols && remaining > 0; x++)
+                {
+                    if (_items[x, y].ItemName == null)
+                    {
+                        int add = Math.Min(remaining, MaxStack);
+                        _items[x, y].ItemName = itemName;
+                        _items[x, y].Count = add;
+                        remaining -= add;
+                    }
+                }
+            }
+            return count - remaining;
+        }
+
         public bool Upgrade()
         {
             if (UpgradeLevel < 2)

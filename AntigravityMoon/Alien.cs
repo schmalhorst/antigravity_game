@@ -26,6 +26,14 @@ namespace AntigravityMoon
         private Vector2 _spawnPosition;
         private static readonly Random _alienRandom = new Random();
 
+        // Procedural Animation State (preserves kids' original artwork 100% faithfully!)
+        private float _animTime = 0f;
+        private float _walkPhase = 0f;
+        private bool _isMoving = false;
+        private bool _facingLeft = false;
+        private float _hitFlashTimer = 0f;
+        private float _moveSpeedRatio = 0f;
+
         public Alien(Vector2 position, string alienType = "metro_alien") 
             : base(position, alienType, true, false, false) // Movable, Not Harvestable, Not Solid (so it can overlap/hit)
         {
@@ -43,7 +51,9 @@ namespace AntigravityMoon
                 Speed = 95f;
             }
 
-            // Stagger initial wander state so mobs don't all move in unison
+            // Stagger initial wander state & animation clock so mobs don't all move/bob in unison
+            _animTime = (float)(_alienRandom.NextDouble() * Math.PI * 2.0);
+            _walkPhase = (float)(_alienRandom.NextDouble() * Math.PI * 2.0);
             _wanderTimer = (float)(_alienRandom.NextDouble() * 2.0);
             PickNewWanderState();
         }
@@ -159,6 +169,10 @@ namespace AntigravityMoon
         {
             if (IsDead) return;
 
+            _animTime += dt;
+            if (_hitFlashTimer > 0f) _hitFlashTimer = Math.Max(0f, _hitFlashTimer - dt);
+            Vector2 prevPos = Position;
+
             // Cooldown Management
             if (DamageCooldown > 0)
             {
@@ -224,20 +238,38 @@ namespace AntigravityMoon
 
                 if (!_isIdling && _wanderDirection != Vector2.Zero)
                 {
-                    Vector2 prevPos = Position;
+                    Vector2 wanderPrev = Position;
                     MoveWithCollision(_wanderDirection * WanderSpeed * dt, entityManager, tileMap);
                     // If blocked by obstacle, pick a new direction
-                    if (Position == prevPos)
+                    if (Position == wanderPrev)
                     {
                         PickNewWanderState();
                     }
                 }
+            }
+
+            // Update animation state from actual movement
+            Vector2 moved = Position - prevPos;
+            _isMoving = moved.LengthSquared() > 0.002f;
+            if (moved.X < -0.05f) _facingLeft = true;
+            else if (moved.X > 0.05f) _facingLeft = false;
+
+            if (_isMoving)
+            {
+                float phaseRate = IsAggroed ? 12.5f : 7.5f;
+                _walkPhase += dt * phaseRate;
+                _moveSpeedRatio = IsAggroed ? 1.0f : 0.55f;
+            }
+            else
+            {
+                _moveSpeedRatio = Math.Max(0f, _moveSpeedRatio - dt * 5f);
             }
         }
 
         public void TakeDamage(float amount)
         {
             IsAggroed = true; // Aggro immediately when attacked
+            _hitFlashTimer = 0.14f;
             Health -= amount;
             if (Health <= 0)
             {
@@ -259,15 +291,114 @@ namespace AntigravityMoon
 
         public override void Draw(SpriteBatch spriteBatch, Texture2D texture, Vector2 mouseWorldPos)
         {
-            // Draw alien using assigned dimensions
+            Draw(spriteBatch, texture, mouseWorldPos, null);
+        }
+
+        public void Draw(SpriteBatch spriteBatch, Texture2D texture, Vector2 mouseWorldPos, Texture2D shadowTexture)
+        {
+            // Compute lively procedural animation while keeping kids' original artwork 100% intact
+            float bobY = 0f;
+            float tilt = 0f;
+            float scaleX = 1f;
+            float scaleY = 1f;
+            float jitterX = 0f;
+
+            if (Type == "the_destroyer")
+            {
+                // Bouncy waddling stomp walk for The Destroyer (2-legged winged creature!)
+                if (_isMoving)
+                {
+                    float hop = (float)Math.Abs(Math.Sin(_walkPhase));
+                    float hopAmp = IsAggroed ? 9.5f : 6.0f;
+                    bobY = -hop * hopAmp;
+                    tilt = (float)Math.Sin(_walkPhase) * (IsAggroed ? 0.17f : 0.12f);
+                    scaleX = 1f + (0.5f - hop) * 0.14f;
+                    scaleY = 1f + (hop - 0.5f) * 0.14f;
+                }
+                else
+                {
+                    // Gentle curious idle breathing & subtle sway
+                    float breath = (float)Math.Sin(_animTime * 2.8f);
+                    scaleX = 1f - breath * 0.035f;
+                    scaleY = 1f + breath * 0.04f;
+                    tilt = (float)Math.Sin(_animTime * 1.4f) * 0.03f;
+                }
+            }
+            else
+            {
+                // Hovering electric float + wing-flutter pulse for Metro Alien!
+                float hoverFreq = IsAggroed ? 6.5f : 3.6f;
+                float hoverAmp = IsAggroed ? 7.0f : 5.0f;
+                float hover = (float)Math.Sin(_animTime * hoverFreq);
+                bobY = -4f + hover * hoverAmp;
+
+                // Fluttering squash-and-stretch pulse
+                float flutter = (float)Math.Sin(_animTime * (IsAggroed ? 11f : 5.2f));
+                scaleX = 1f + flutter * 0.055f;
+                scaleY = 1f - flutter * 0.045f;
+
+                // Slight banking lean toward direction of travel
+                float bankDir = _facingLeft ? -1f : 1f;
+                tilt = _isMoving ? (bankDir * (IsAggroed ? 0.10f : 0.05f)) : (float)Math.Sin(_animTime * 1.8f) * 0.03f;
+
+                if (IsAggroed)
+                {
+                    jitterX = (float)Math.Sin(_animTime * 42f) * 1.6f;
+                }
+            }
+
+            // Snappy squash recoil when hit by laser
+            if (_hitFlashTimer > 0f)
+            {
+                float hitRatio = _hitFlashTimer / 0.14f;
+                scaleX += hitRatio * 0.16f;
+                scaleY -= hitRatio * 0.12f;
+            }
+
+            // Ground shadow underneath mob (scales inversely with height off ground)
+            float heightOffGround = Math.Max(0f, -bobY);
+            float shadowScale = MathHelper.Clamp(1f - heightOffGround / 32f, 0.55f, 1.0f);
+            int shadowW = (int)(Width * 0.68f * shadowScale);
+            int shadowH = (int)(Math.Max(10, Height * 0.22f) * shadowScale);
+            Rectangle shadowRect = new Rectangle(
+                (int)(Position.X + Width / 2f - shadowW / 2f),
+                (int)(Position.Y + Height - shadowH * 0.65f),
+                shadowW,
+                shadowH
+            );
+            if (shadowTexture != null)
+            {
+                spriteBatch.Draw(shadowTexture, shadowRect, Color.Black * 0.42f);
+            }
+
+            // Draw the original kid's art sprite with animation transform
+            int drawW = (int)Math.Round(Width * scaleX);
+            int drawH = (int)Math.Round(Height * scaleY);
+            Vector2 drawCenter = new Vector2(
+                Position.X + Width / 2f + jitterX,
+                Position.Y + Height - drawH / 2f + bobY
+            );
+            SpriteEffects flip = _facingLeft ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+            Color drawColor = _hitFlashTimer > 0f ? new Color(255, 190, 190) : Color.White;
+
+            spriteBatch.Draw(
+                texture,
+                new Rectangle((int)drawCenter.X, (int)drawCenter.Y, drawW, drawH),
+                null,
+                drawColor,
+                tilt,
+                new Vector2(texture.Width / 2f, texture.Height / 2f),
+                flip,
+                0f
+            );
+
             Rectangle bounds = new Rectangle((int)Position.X, (int)Position.Y, Width, Height);
-            spriteBatch.Draw(texture, bounds, Color.White);
             
-            // Draw HP Bar
+            // Draw HP Bar (tracks gently above animated mob)
             int barWidth = Math.Min(100, Width);
             int barHeight = 8;
             int barX = (int)Position.X + (Width - barWidth) / 2;
-            int barY = (int)Position.Y - 18;
+            int barY = (int)(Position.Y + bobY) - 18;
             
             // Background
             Color bgColor = IsAggroed ? new Color(60, 15, 15, 220) : new Color(30, 30, 30, 180);

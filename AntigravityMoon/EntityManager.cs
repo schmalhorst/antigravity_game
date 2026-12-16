@@ -94,6 +94,10 @@ namespace AntigravityMoon
                         else if (s.RepairStage == 3) key = "spaceship_broken3";
                         else key = "spaceship";
                     }
+                    else if (key == "hab" && s.RepairStage == 0)
+                    {
+                        tintColor = new Color(188, 178, 168);
+                    }
                     else if (key == "fence")
                     {
                         if (System.Math.Abs(s.Rotation - (float)System.Math.PI / 2) < 0.01f || System.Math.Abs(s.Rotation - 3 * (float)System.Math.PI / 2) < 0.01f)

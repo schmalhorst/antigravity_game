@@ -36,7 +36,7 @@ namespace AntigravityMoon
                 DisplayName = "GREENHOUSE",
                 TextureKey = "greenhouse",
                 Category = "CORE",
-                Description = "Grow Corn & Potatoes",
+                Description = "Grow crops & produce breathable O2",
                 Width = 80, Height = 80,
                 Costs = new Dictionary<string, int> { { "Rock", 2 }, { "Crystal", 1 } }
             },
@@ -97,8 +97,8 @@ namespace AntigravityMoon
                 DisplayName = "HAB MODULE",
                 TextureKey = "hab",
                 Category = "COLONY",
-                Description = "Lunar colony living quarters",
-                Width = 80, Height = 80,
+                Description = "Enterable quarters, bed & storage",
+                Width = 100, Height = 100,
                 Costs = new Dictionary<string, int> { { "Rock", 60 }, { "Crystal", 20 } }
             },
             new BuildRecipe
