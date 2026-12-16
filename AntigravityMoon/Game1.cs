@@ -198,7 +198,7 @@ namespace AntigravityMoon
                 _backgroundMusic = Content.Load<Song>("Sounds/eerie_piano_loop");
                 _laserSound = Content.Load<SoundEffect>("Sounds/pew");
                 MediaPlayer.IsRepeating = true;
-                MediaPlayer.Volume = 0.5f;
+                ApplyMusicVolume();
                 MediaPlayer.Play(_backgroundMusic);
             }
             catch (Exception ex)
@@ -482,9 +482,28 @@ namespace AntigravityMoon
         private const int MaxSurfaceAliens = 8;
         private const int MaxCaveAliens = 6;
         
-        // Death Screen
+        // Death Screen & Pause Menu
         private bool _showDeathScreen = false;
         private bool _showCharacterScreen = false;
+        private bool _isPaused = false;
+        private float _musicVolume = 0.5f;   // 0.0 .. 1.0
+        private bool _musicMuted = false;
+        private float _sfxVolume = 0.5f;     // 0.0 .. 1.0
+        private bool _sfxMuted = false;
+        private float _pauseSavedBannerTimer = 0f;
+
+        private void ApplyMusicVolume()
+        {
+            MediaPlayer.IsMuted = _musicMuted;
+            MediaPlayer.Volume = _musicMuted ? 0f : MathHelper.Clamp(_musicVolume, 0f, 1f);
+        }
+
+        private void PlaySfx(SoundEffect sfx, float baseGain = 0.2f)
+        {
+            if (sfx == null || _sfxMuted || _sfxVolume <= 0.001f) return;
+            float vol = MathHelper.Clamp(baseGain * (_sfxVolume * 2f), 0f, 1f);
+            sfx.Play(vol, 0f, 0f);
+        }
 
         // Tabbed Panel
         private enum PanelTab { Character, Inventory }
@@ -808,18 +827,31 @@ namespace AntigravityMoon
                         _player.CancelBuild();
                     }
                 }
-                else
+                else if (_currentGameState == GameState.Playing)
                 {
-                    Exit();
+                    _isPaused = !_isPaused;
+                    if (_isPaused) _pauseSavedBannerTimer = 0f;
                 }
             }
-            if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed)
-                Exit();
 
             // Fullscreen Toggle
             if (currentKeyboardState.IsKeyDown(Keys.F11) && !_prevKeyboardState.IsKeyDown(Keys.F11))
             {
                 _graphics.ToggleFullScreen();
+            }
+
+            // --- PAUSE MENU UPDATE (freezes all gameplay while open) ---
+            if (_isPaused && _currentGameState == GameState.Playing)
+            {
+                if (_pauseSavedBannerTimer > 0f)
+                    _pauseSavedBannerTimer = Math.Max(0f, _pauseSavedBannerTimer - dt);
+
+                UpdatePauseMenu(currentMouseState);
+
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
             }
 
             // Contribution Popup keyboard input
@@ -1288,7 +1320,7 @@ namespace AntigravityMoon
                     {
                         MediaPlayer.Stop();
                         MediaPlayer.IsRepeating = true;
-                        MediaPlayer.Volume = 0.6f;
+                        ApplyMusicVolume();
                         MediaPlayer.Play(_tunnelMusic);
                     }
                 }
@@ -1300,7 +1332,7 @@ namespace AntigravityMoon
                     {
                         MediaPlayer.Stop();
                         MediaPlayer.IsRepeating = true;
-                        MediaPlayer.Volume = 0.5f;
+                        ApplyMusicVolume();
                         MediaPlayer.Play(_backgroundMusic);
                     }
                 }
@@ -2356,7 +2388,7 @@ namespace AntigravityMoon
                             alien.TakeDamage(10f); // 10% damage per click
                             // Add Laser
                             _lasers.Add(new Laser { Start = _player.Position + new Vector2(16, 16), End = mouseWorldPos, Duration = 0.2f, MaxDuration = 0.2f });
-                            _laserSound?.Play(0.2f, 0f, 0f);
+                            PlaySfx(_laserSound, 0.2f);
                             hitAlien = true;
                             break;
                         }
@@ -2371,7 +2403,7 @@ namespace AntigravityMoon
                         {
                             // Add Laser for object interaction too
                             _lasers.Add(new Laser { Start = _player.Position + new Vector2(16, 16), End = mouseWorldPos, Duration = 0.2f, MaxDuration = 0.2f });
-                            _laserSound?.Play(0.2f, 0f, 0f);
+                            PlaySfx(_laserSound, 0.2f);
 
                             if (s.GetBounds().Intersects(new Rectangle((int)_player.Position.X - 60, (int)_player.Position.Y - 60, 160, 160))) // Must be close
                             {
@@ -4002,6 +4034,12 @@ namespace AntigravityMoon
                 }
             }
 
+            // Draw Pause Menu Overlay (on top of all gameplay & HUD)
+            if (_isPaused && _currentGameState == GameState.Playing)
+            {
+                DrawPauseMenu();
+            }
+
             _spriteBatch.End();
             
             base.Draw(gameTime);
@@ -4511,6 +4549,211 @@ namespace AntigravityMoon
                 PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "UNEQUIP",
                     new Vector2(unequipBtn.X + 6, unequipBtn.Y + 5), Color.White, 1.4f);
             }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        //  PAUSE MENU (ESC) — MUSIC & SFX VOLUME/MUTE, SAVE, MAIN MENU, EXIT
+        // ═══════════════════════════════════════════════════════════════════════
+
+        private void GetPauseMenuLayout(
+            out Rectangle panel,
+            out Rectangle musicMuteBtn, out Rectangle musicMinusBtn, out Rectangle musicSlider, out Rectangle musicPlusBtn,
+            out Rectangle sfxMuteBtn, out Rectangle sfxMinusBtn, out Rectangle sfxSlider, out Rectangle sfxPlusBtn,
+            out Rectangle resumeBtn, out Rectangle saveBtn, out Rectangle mainMenuBtn, out Rectangle exitBtn)
+        {
+            int w = 480;
+            int h = 475;
+            int x = (GraphicsDevice.Viewport.Width - w) / 2;
+            int y = (GraphicsDevice.Viewport.Height - h) / 2;
+            panel = new Rectangle(x, y, w, h);
+
+            int musicRowY = y + 102;
+            musicMuteBtn  = new Rectangle(x + 28,  musicRowY, 74, 30);
+            musicMinusBtn = new Rectangle(x + 112, musicRowY, 30, 30);
+            musicSlider   = new Rectangle(x + 150, musicRowY + 4, 210, 22);
+            musicPlusBtn  = new Rectangle(x + 368, musicRowY, 30, 30);
+
+            int sfxRowY = y + 174;
+            sfxMuteBtn  = new Rectangle(x + 28,  sfxRowY, 74, 30);
+            sfxMinusBtn = new Rectangle(x + 112, sfxRowY, 30, 30);
+            sfxSlider   = new Rectangle(x + 150, sfxRowY + 4, 210, 22);
+            sfxPlusBtn  = new Rectangle(x + 368, sfxRowY, 30, 30);
+
+            int btnW = 340;
+            int btnX = x + (w - btnW) / 2;
+            resumeBtn   = new Rectangle(btnX, y + 236, btnW, 44);
+            saveBtn     = new Rectangle(btnX, y + 292, btnW, 44);
+            mainMenuBtn = new Rectangle(btnX, y + 348, btnW, 44);
+            exitBtn     = new Rectangle(btnX, y + 404, btnW, 44);
+        }
+
+        private void UpdatePauseMenu(MouseState currentMouseState)
+        {
+            GetPauseMenuLayout(
+                out _,
+                out var musicMuteBtn, out var musicMinusBtn, out var musicSlider, out var musicPlusBtn,
+                out var sfxMuteBtn, out var sfxMinusBtn, out var sfxSlider, out var sfxPlusBtn,
+                out var resumeBtn, out var saveBtn, out var mainMenuBtn, out var exitBtn);
+
+            Point mousePt = currentMouseState.Position;
+            bool leftJustClicked = currentMouseState.LeftButton == ButtonState.Pressed && _prevMouseState.LeftButton == ButtonState.Released;
+            bool leftHeld = currentMouseState.LeftButton == ButtonState.Pressed;
+
+            // Smooth drag / click on volume sliders
+            if (leftHeld && musicSlider.Contains(mousePt))
+            {
+                _musicVolume = MathHelper.Clamp((mousePt.X - musicSlider.X) / (float)musicSlider.Width, 0f, 1f);
+                if (_musicVolume > 0.01f) _musicMuted = false;
+                ApplyMusicVolume();
+            }
+            if (leftHeld && sfxSlider.Contains(mousePt))
+            {
+                _sfxVolume = MathHelper.Clamp((mousePt.X - sfxSlider.X) / (float)sfxSlider.Width, 0f, 1f);
+                if (_sfxVolume > 0.01f) _sfxMuted = false;
+                if (leftJustClicked) PlaySfx(_laserSound, 0.2f);
+            }
+
+            if (!leftJustClicked) return;
+
+            // Music controls
+            if (musicMuteBtn.Contains(mousePt))
+            {
+                _musicMuted = !_musicMuted;
+                ApplyMusicVolume();
+            }
+            else if (musicMinusBtn.Contains(mousePt))
+            {
+                _musicVolume = MathHelper.Clamp((float)Math.Round((_musicVolume - 0.1f) * 10f) / 10f, 0f, 1f);
+                if (_musicVolume <= 0.001f) _musicMuted = true;
+                ApplyMusicVolume();
+            }
+            else if (musicPlusBtn.Contains(mousePt))
+            {
+                _musicVolume = MathHelper.Clamp((float)Math.Round((_musicVolume + 0.1f) * 10f) / 10f, 0f, 1f);
+                _musicMuted = false;
+                ApplyMusicVolume();
+            }
+            // SFX controls
+            else if (sfxMuteBtn.Contains(mousePt))
+            {
+                _sfxMuted = !_sfxMuted;
+                if (!_sfxMuted) PlaySfx(_laserSound, 0.2f);
+            }
+            else if (sfxMinusBtn.Contains(mousePt))
+            {
+                _sfxVolume = MathHelper.Clamp((float)Math.Round((_sfxVolume - 0.1f) * 10f) / 10f, 0f, 1f);
+                if (_sfxVolume <= 0.001f) _sfxMuted = true;
+                else PlaySfx(_laserSound, 0.2f);
+            }
+            else if (sfxPlusBtn.Contains(mousePt))
+            {
+                _sfxVolume = MathHelper.Clamp((float)Math.Round((_sfxVolume + 0.1f) * 10f) / 10f, 0f, 1f);
+                _sfxMuted = false;
+                PlaySfx(_laserSound, 0.2f);
+            }
+            // Action buttons
+            else if (resumeBtn.Contains(mousePt))
+            {
+                _isPaused = false;
+            }
+            else if (saveBtn.Contains(mousePt))
+            {
+                SaveGame();
+                _pauseSavedBannerTimer = 2.5f;
+            }
+            else if (mainMenuBtn.Contains(mousePt))
+            {
+                SaveGame();
+                _isPaused = false;
+                _currentGameState = GameState.StartMenu;
+            }
+            else if (exitBtn.Contains(mousePt))
+            {
+                Exit();
+            }
+        }
+
+        private void DrawPauseMenu()
+        {
+            // Dim full screen
+            _spriteBatch.Draw(_pixelTexture, GraphicsDevice.Viewport.Bounds, Color.Black * 0.68f);
+
+            GetPauseMenuLayout(
+                out var panel,
+                out var musicMuteBtn, out var musicMinusBtn, out var musicSlider, out var musicPlusBtn,
+                out var sfxMuteBtn, out var sfxMinusBtn, out var sfxSlider, out var sfxPlusBtn,
+                out var resumeBtn, out var saveBtn, out var mainMenuBtn, out var exitBtn);
+
+            Point mousePt = Mouse.GetState().Position;
+
+            // Panel body & border
+            _spriteBatch.Draw(_pixelTexture, panel, new Color(16, 20, 32) * 0.97f);
+            DrawBorder(panel, Color.Cyan, 2);
+
+            // Title & hint
+            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "GAME PAUSED", new Vector2(panel.X + 132, panel.Y + 20), Color.Cyan, 2.5f);
+            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "PRESS ESC TO RESUME", new Vector2(panel.X + 158, panel.Y + 52), Color.LightGray, 1.2f);
+            _spriteBatch.Draw(_pixelTexture, new Rectangle(panel.X + 24, panel.Y + 72, panel.Width - 48, 2), new Color(45, 65, 92));
+
+            // Helper to draw a volume row
+            void DrawAudioRow(string label, int labelY, bool muted, float volume, Rectangle muteBtn, Rectangle minusBtn, Rectangle slider, Rectangle plusBtn)
+            {
+                int pct = muted ? 0 : (int)Math.Round(volume * 100f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, label, new Vector2(panel.X + 28, labelY), Color.White, 1.4f);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, muted ? "MUTED" : $"{pct}%",
+                    new Vector2(plusBtn.Right + 10, muteBtn.Y + 7), muted ? Color.OrangeRed : Color.Cyan, 1.3f);
+
+                // Mute toggle button
+                bool mHov = muteBtn.Contains(mousePt);
+                Color mCol = muted ? new Color(150, 45, 45) : new Color(36, 108, 86);
+                _spriteBatch.Draw(_pixelTexture, muteBtn, mHov ? Color.Lerp(mCol, Color.White, 0.2f) : mCol);
+                DrawBorder(muteBtn, muted ? Color.OrangeRed : Color.LimeGreen, 1);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, muted ? "OFF" : "ON",
+                    new Vector2(muteBtn.X + (muted ? 22 : 26), muteBtn.Y + 7), Color.White, 1.4f);
+
+                // Minus button
+                _spriteBatch.Draw(_pixelTexture, minusBtn, minusBtn.Contains(mousePt) ? new Color(70, 82, 105) : new Color(40, 48, 66));
+                DrawBorder(minusBtn, Color.Gray, 1);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "-", new Vector2(minusBtn.X + 10, minusBtn.Y + 4), Color.White, 2f);
+
+                // Volume Slider Track & Fill
+                _spriteBatch.Draw(_pixelTexture, slider, new Color(28, 34, 48));
+                DrawBorder(slider, new Color(70, 90, 120), 1);
+                float visualFill = muted ? 0f : volume;
+                int fillW = (int)(slider.Width * visualFill);
+                if (fillW > 0)
+                {
+                    _spriteBatch.Draw(_pixelTexture, new Rectangle(slider.X + 1, slider.Y + 1, Math.Max(0, fillW - 2), slider.Height - 2), Color.Cyan);
+                }
+                // Slider knob
+                int knobX = slider.X + Math.Clamp(fillW, 3, slider.Width - 3) - 3;
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(knobX, slider.Y - 3, 6, slider.Height + 6), Color.White);
+
+                // Plus button
+                _spriteBatch.Draw(_pixelTexture, plusBtn, plusBtn.Contains(mousePt) ? new Color(70, 82, 105) : new Color(40, 48, 66));
+                DrawBorder(plusBtn, Color.Gray, 1);
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "+", new Vector2(plusBtn.X + 9, plusBtn.Y + 4), Color.White, 2f);
+            }
+
+            DrawAudioRow("MUSIC VOLUME", panel.Y + 82, _musicMuted, _musicVolume, musicMuteBtn, musicMinusBtn, musicSlider, musicPlusBtn);
+            DrawAudioRow("SOUND EFFECTS", panel.Y + 154, _sfxMuted, _sfxVolume, sfxMuteBtn, sfxMinusBtn, sfxSlider, sfxPlusBtn);
+
+            // Helper for action buttons
+            void DrawActionBtn(Rectangle rect, string text, Color baseColor, Color borderCol)
+            {
+                bool hov = rect.Contains(mousePt);
+                _spriteBatch.Draw(_pixelTexture, rect, hov ? Color.Lerp(baseColor, Color.White, 0.18f) : baseColor);
+                DrawBorder(rect, hov ? Color.White : borderCol, hov ? 2 : 1);
+                int textW = text.Length * 10;
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, text,
+                    new Vector2(rect.Center.X - textW / 2, rect.Y + 13), Color.White, 1.7f);
+            }
+
+            DrawActionBtn(resumeBtn, "RESUME GAME", new Color(34, 115, 76), Color.LimeGreen);
+            DrawActionBtn(saveBtn, _pauseSavedBannerTimer > 0f ? "GAME SAVED!" : "SAVE GAME",
+                _pauseSavedBannerTimer > 0f ? new Color(34, 130, 95) : new Color(36, 82, 135), Color.Cyan);
+            DrawActionBtn(mainMenuBtn, "SAVE & MAIN MENU", new Color(54, 64, 92), Color.CornflowerBlue);
+            DrawActionBtn(exitBtn, "EXIT GAME", new Color(145, 38, 38), Color.OrangeRed);
         }
 
         private void SaveGame()
