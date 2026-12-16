@@ -429,9 +429,9 @@ namespace AntigravityMoon
 
             TriggerDialogue("HOUSTON (MISSION CONTROL)", new List<string>
             {
-                "...kssshh... Wait—Flight, are you seeing this?! Live telemetry ping from Lunar Sector 4!",
+                "...kssshh... Wait - Flight, are you seeing this?! Live telemetry ping from Lunar Sector 4!",
                 "Commander?! Is that REALLY you?! We lost your transponder on impact and thought we'd lost the ship!",
-                "Whole floor just erupted down here—we're spinning up Colony Recovery immediately.",
+                "Whole floor just erupted down here - we're spinning up Colony Recovery immediately.",
                 "Use this Radar Tower anytime to receive Houston Directives, earn XP for Tech Tree blueprints,\nand receive orbital Supply Drops!"
             });
         }
