@@ -86,6 +86,8 @@ namespace AntigravityMoon
                  }
             };
 
+            InitDevConsole();
+
             base.Initialize();
             _saveExists = File.Exists(SaveFileName);
         }
@@ -789,6 +791,25 @@ namespace AntigravityMoon
             if (_unequipWarningTimer > 0f)
             {
                 _unequipWarningTimer -= dt;
+            }
+
+            // --- ADMIN / DEV CONSOLE ('/' key) ---
+            if (_showDevConsole)
+            {
+                UpdateDevConsole(currentKeyboardState);
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
+            }
+            if (_currentGameState == GameState.Playing && !_isPaused && !_showDeathScreen && !_showContributePopup &&
+                currentKeyboardState.IsKeyDown(Keys.OemQuestion) && !_prevKeyboardState.IsKeyDown(Keys.OemQuestion))
+            {
+                OpenDevConsole();
+                _prevKeyboardState = currentKeyboardState;
+                _prevMouseState = currentMouseState;
+                base.Update(gameTime);
+                return;
             }
 
             if (currentKeyboardState.IsKeyDown(Keys.Escape) && !_prevKeyboardState.IsKeyDown(Keys.Escape) && !_showContributePopup)
@@ -4038,6 +4059,12 @@ namespace AntigravityMoon
             if (_isPaused && _currentGameState == GameState.Playing)
             {
                 DrawPauseMenu();
+            }
+
+            // Draw Admin Console & Active Dev Mode Badges
+            if (_currentGameState == GameState.Playing)
+            {
+                DrawDevConsole(gameTime);
             }
 
             _spriteBatch.End();

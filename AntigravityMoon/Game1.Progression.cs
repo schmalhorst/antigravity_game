@@ -893,28 +893,37 @@ namespace AntigravityMoon
         {
             double t = gameTime.TotalGameTime.TotalSeconds;
 
-            // 1. Compact Astronaut Level & XP Bar (top-left, right below Oxygen bar at y = 262)
-            int xpX = 20;
-            int xpY = 264;
-            int xpW = 400;
-            int xpH = 22;
-            int nextXp = GetXpForNextLevel(_playerLevel);
-            float xpPct = MathHelper.Clamp((float)_playerXp / Math.Max(1, nextXp), 0f, 1f);
-
-            PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"LV.{_playerLevel}  XP {_playerXp}/{nextXp}", new Vector2(xpX, xpY), Color.Gold, 1.5f);
-            if (_techPoints > 0)
+            // 1. Sleek Astronaut Level & XP Bar right above the bottom-center Quickbar (Minecraft style!)
+            if (!_showInventory && _currentDialogueIndex < 0 && !_showHabStorageMenu && !_showRadarMenu && !_showTechTreeMenu)
             {
-                float pulse = 0.7f + 0.3f * (float)Math.Sin(t * 6.0);
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"[T] {_techPoints} TECH PT!", new Vector2(xpX + 240, xpY), Color.LimeGreen * pulse, 1.5f);
-            }
-            else
-            {
-                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "[T] TECH TREE", new Vector2(xpX + 265, xpY), Color.LightGray, 1.3f);
-            }
+                int qTotalW = 5 * (48 + 4) + 4; // Matches DrawQuickbar width (264px)
+                int xpW = qTotalW + 8;          // 272px — flush with Quickbar frame
+                int xpH = 12;
+                int xpX = (GraphicsDevice.Viewport.Width - xpW) / 2;
+                int xpBarY = GraphicsDevice.Viewport.Height - 48 - 14 - 4 - xpH - 6; // Right above Quickbar
+                int xpLabelY = xpBarY - 16;
+                int nextXp = GetXpForNextLevel(_playerLevel);
+                float xpPct = MathHelper.Clamp((float)_playerXp / Math.Max(1, nextXp), 0f, 1f);
 
-            _spriteBatch.Draw(_pixelTexture, new Rectangle(xpX, xpY + 22, xpW, xpH), new Color(36, 36, 46));
-            _spriteBatch.Draw(_pixelTexture, new Rectangle(xpX, xpY + 22, (int)(xpW * xpPct), xpH), Color.Gold);
-            DrawBorder(new Rectangle(xpX, xpY + 22, xpW, xpH), new Color(95, 85, 40), 1);
+                // Subtle dark backing behind label & bar so it stays crisp on any background
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(xpX - 2, xpLabelY - 3, xpW + 4, 34), Color.Black * 0.72f);
+                DrawBorder(new Rectangle(xpX - 2, xpLabelY - 3, xpW + 4, 34), new Color(55, 62, 78), 1);
+
+                PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"LV.{_playerLevel} ({_playerXp}/{nextXp})", new Vector2(xpX + 4, xpLabelY), Color.Gold, 1.15f);
+                if (_techPoints > 0)
+                {
+                    float pulse = 0.7f + 0.3f * (float)Math.Sin(t * 6.0);
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, $"[T] {_techPoints} PT!", new Vector2(xpX + xpW - 86, xpLabelY), Color.LimeGreen * pulse, 1.15f);
+                }
+                else
+                {
+                    PixelTextRenderer.DrawText(_spriteBatch, _pixelTexture, "[T] TECH", new Vector2(xpX + xpW - 72, xpLabelY), Color.LightGray, 1.1f);
+                }
+
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(xpX + 4, xpBarY, xpW - 8, xpH), new Color(32, 34, 44));
+                _spriteBatch.Draw(_pixelTexture, new Rectangle(xpX + 4, xpBarY, (int)((xpW - 8) * xpPct), xpH), Color.Gold);
+                DrawBorder(new Rectangle(xpX + 4, xpBarY, xpW - 8, xpH), new Color(95, 85, 40), 1);
+            }
 
             // 2. Dual Mission Tracker HUD (top-right, below minimap if visible)
             int hudW = 430;

@@ -40,6 +40,7 @@ namespace AntigravityMoon
         public DeathCause LastDeathCause { get; private set; } = DeathCause.None;
         public bool IsDead { get; private set; } = false;
         public bool IsInPressurizedHab { get; set; } = false;
+        public bool GodMode { get; set; } = false;
         private float _hungerDecayRate = 3.0f; // Per second
         private float _oxygenDecayRate = 0.5f; // Per second (200s supply)
         private Vector2 _spawnPoint;
@@ -189,8 +190,16 @@ namespace AntigravityMoon
             bool hasHeatShield = HasHeatShield;
             bool hasRadShield = HasRadShield;
 
+            // GodMode keeps all survival stats topped up
+            if (GodMode)
+            {
+                Health = 100f;
+                Hunger = 100f;
+                Oxygen = 100f;
+            }
+
             // Hunger Decay (Volcanic heat accelerates it, carrying/equipped Heat Shield or Reinforced Suit negates it)
-            if (movement != Vector2.Zero || (inVolcanicCaves && !hasHeatShield))
+            if (!GodMode && (movement != Vector2.Zero || (inVolcanicCaves && !hasHeatShield)))
             {
                 float currentHungerDecayRate = _hungerDecayRate * (1.0f - (GetTotalHungerBuff() / 100f));
                 if (inVolcanicCaves && !hasHeatShield)
@@ -342,8 +351,8 @@ namespace AntigravityMoon
             _prevMouseState = mstate;
             _prevKeyboardState = kstate;
 
-            // Oxygen Decay (Paused inside pressurized HAB; Ice caves double oxygen decay rate)
-            if (!IsInPressurizedHab)
+            // Oxygen Decay (Paused inside pressurized HAB or GodMode; Ice caves double oxygen decay rate)
+            if (!IsInPressurizedHab && !GodMode)
             {
                 float currentOxygenDecayRate = _oxygenDecayRate * (1.0f - (GetTotalOxygenBuff() / 100f));
                 if (inIceCaves)
@@ -745,6 +754,7 @@ namespace AntigravityMoon
 
         public void TakeDamage(float amount)
         {
+            if (GodMode) return;
             Health -= amount;
             if (Health <= 0)
             {
